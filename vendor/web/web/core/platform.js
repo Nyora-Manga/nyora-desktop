@@ -10,28 +10,18 @@ export const platform = {
   async mutate(operation) {
     return operation();
   },
-  // Opens a source's filter & sort panel: ({ el, btn, modal, api, source, filters, query, onApply })
-  // where onApply(filters, query) runs the filtered search. The browser has no panel, so Explore
-  // shows no Filter & sort button.
-  openSourceFilters: null,
-  // Offer the Vertical pages reading mode (a paged reader that snaps top to bottom).
-  readerVerticalPages: false,
-  // Offer a translation-branch picker on a manga's chapter list when it has several branches.
-  chapterBranchPicker: false,
-  // The desktop's Reading Room presentation: Sources and Source catalog naming, a searchable source
-  // list with a pinned-only filter, two-column Settings with a live appearance preview, chapter
-  // search on a manga, a quieter Downloads page and guided empty / error states on Discover.
+  // Whether mutate reports a failure itself; when it does not, the screen shows the error.
+  mutateReportsErrors: false,
+  // Settings in its wide layout (categories beside the open section, with a live appearance
+  // preview) at every window width. The browser switches to it at 761px.
   readingRoom: false,
-  // Library tools: search, source / history / quick filters, more sorts, a Continue reading card
-  // and an empty-library welcome. The host supplies the data they need:
-  //   { snapshot(), downloads(), subscribeDownloads(listener) -> off, resume({ el, btn, icon, router }),
-  //     importComics({ router, toast }) }
-  // The browser has none, so its library keeps the Recent / Title sort only.
-  libraryTools: null,
   // The document title on Explore and on screens without a title of their own.
   appTitle: 'Nyora — Free Online Manga Reader in Your Browser',
-  // The screen a launch with no route opens.
-  startRoute: 'discover',
+  // The screen a launch with no route opens; null opens Library on wide windows and
+  // Discover on phones.
+  startRoute: null,
+  // Discover links to the crawlable /manga/ catalogue the website serves.
+  mangaCatalogue: true,
   // A Join Discord entry in the sidebar's App group.
   discordNav: true,
   // Host wording for text whose browser version would be untrue there, by key. A missing key keeps

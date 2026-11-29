@@ -57,17 +57,18 @@ test('the shipped downloads screen keeps queue controls, held rows and focus ide
   const shared=await readFile(`${webRoot}/web/${key}`,'utf8');
   const source=shared;
   assert.match(source,/import \{ platform \} from '\.\.\/core\/platform\.js';/);
-  assert.match(source,/if \(typeof downloads\.queuePaused === 'function'\) \{ paintControlledQueue\(view, host\); return; \}/);
-  const start=source.indexOf('function paintControlledQueue(view, host) {'),end=source.indexOf('\nfunction downloadRow(view, job) {',start);
+  const start=source.indexOf('function paintQueue(view, host) {'),end=source.indexOf('\nfunction downloadRow(view, job) {',start);
   assert(start>0&&end>start);
   const controlled=source.slice(start,end);
   // platform.mutate (desktopMutation) is the only wrapper: the build must not wrap queue operations again.
   assert.doesNotMatch(controlled,/desktopMutation/);
   assert.match(controlled,/await platform\.mutate\(operation\)/);
+  // desktopMutation raises the service-error banner, so the screen does not toast the failure again.
+  assert.match(controlled,/if \(!platform\.mutateReportsErrors\) toast\(/);
   assert.match(controlled,/async \(\) => await downloads\.cancelAll\(\)/);
   for(const label of ["'Resume queue' : 'Pause queue'","'Retry loading downloads'","'Queued · paused' : 'Queued'","job.errorCode !== 'SOURCE_VERIFICATION_REQUIRED'"])assert(controlled.includes(label),label);
-  assert.match(source,/const held = status === 'QUEUED' && downloads\.queuePaused\?\.\(\);/);
+  assert.match(source,/const held = status === 'QUEUED' && downloads\.queuePaused\(\);/);
   assert.match(source,/class: held \? 'progress queue-held' : determinate \? 'progress' : 'progress indeterminate'/);
-  assert.match(source,/downloads\.queuePaused\?\.\(\) \? 'Queued · paused' : 'Queued'/);
+  assert.match(source,/downloads\.queuePaused\(\) \? 'Queued · paused' : 'Queued'/);
   assert.match(source,/\{ class: 'row-item', 'data-download-id': job\.id \}/);
 });

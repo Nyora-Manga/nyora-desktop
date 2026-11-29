@@ -66,6 +66,8 @@ async function buildLockedFrontend() {
     await writeFile(resolve(stagedWeb, 'core/changelog.js'), "export const APP_VERSION='0.1.0'; export function shouldShowChangelog(){return false;} export function showChangelog(){} export function markChangelogSeen(){}\n");
     await writeFile(resolve(stagedWeb, 'core/sync.js'), `export * from 'nyora-native-sync'; export {default} from 'nyora-native-sync';\n`);
     await writeFile(resolve(stagedWeb, 'core/auto-sync.js'), 'export function initAutoSync() {}\n');
+    // frontend/desktop.js mounts the desktop shell and command palette itself.
+    await writeFile(resolve(stagedWeb, 'desktop/browser-shell.js'), 'export function mountBrowserDesktop() {}\n');
     await rm(resolve(stagedWeb, 'sw.js'));
     await rm(resolve(stagedWeb, 'boot/migrate.js'));
     await rm(resolve(stagedWeb, 'manifest.webmanifest'));
@@ -96,15 +98,16 @@ async function buildLockedFrontend() {
         builder.onResolve({ filter: /^nyora-native-backup$/ }, () => ({ path: resolve(stagedOverlay, 'native-backup.js') }));
         builder.onResolve({ filter: /^nyora-shared-ui$/ }, () => ({ path: resolve(stagedWeb, 'core/ui.js') }));
         builder.onResolve({ filter: /^nyora-shared-store$/ }, () => ({ path: resolve(stagedWeb, 'core/store.js') }));
-        builder.onResolve({ filter: /^nyora-shared-source-filter-state$/ }, () => ({ path: resolve(stagedWeb, 'core/source-filter-state.js') }));
+        builder.onResolve({ filter: /^nyora-shared-source-filter-state$/ }, () => ({ path: resolve(stagedWeb, 'desktop/source-filter-state.js') }));
         builder.onResolve({ filter: /^nyora-shared-settings-ui$/ }, () => ({ path: resolve(stagedWeb, 'screens/settings-ui.js') }));
         const replacements = { 'platform.js': 'platform.js', 'library.js': 'native-library.js', 'api.js': 'native-api.js', 'source-preferences.js': 'native-source-preferences.js', 'source-identity.js': 'native-source-identity.js', 'downloads.js': 'native-downloads.js', 'tracking.js': 'native-tracking.js', 'local-reader.js':'native-local-reader.js', 'device-storage.js': 'native-device-storage.js', 'prefs-storage.js': 'native-prefs-storage.js' };
         builder.onResolve({ filter: /(platform|library|api|source-preferences|source-identity|downloads|tracking|local-reader|device-storage|prefs-storage)\.js$/ }, (args) => {
           for (const [shared, native] of Object.entries(replacements)) if (resolve(dirname(args.importer), args.path) === resolve(stagedWeb, 'core', shared)) return { path: resolve(stagedOverlay, native) };
         });
         // Whole shared modules the desktop supplies itself.
-        const moduleReplacements = { 'screens/settings-sections.js': 'native-settings-sections.js', 'core/translate/overlay.js': 'translation/overlay.js' };
-        builder.onResolve({ filter: /(settings-sections|overlay)\.js$/ }, (args) => {
+        const moduleReplacements = { 'screens/settings-sections.js': 'native-settings-sections.js', 'core/translate/overlay.js': 'translation/overlay.js',
+          'desktop/browser-services.js': 'native-browser-services.js', 'desktop/source-filters.js': 'source-filters.js', 'desktop/library-presentation.js': 'library-presentation.js' };
+        builder.onResolve({ filter: /(settings-sections|overlay|browser-services|source-filters|library-presentation)\.js$/ }, (args) => {
           for (const [shared, native] of Object.entries(moduleReplacements)) if (resolve(dirname(args.importer), args.path) === resolve(stagedWeb, shared)) return { path: resolve(stagedOverlay, native) };
         });
         builder.onResolve({ filter: /^\.\/shared-app\.js$/ }, () => ({ path: resolve(stagedWeb, 'app.js') }));

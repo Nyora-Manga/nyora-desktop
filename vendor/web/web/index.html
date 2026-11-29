@@ -18,10 +18,9 @@
 <title>Nyora Web App — Read Manga in Your Browser, No Install</title>
 <meta name="description" content="Open Nyora in your browser and read manga instantly — no install, no sign-up. A free, installable, offline-capable PWA with hundreds of sources, favourites, history and AniList sync." />
 <meta name="author" content="Nyora" />
-<meta name="keywords" content="read manga in browser, online manga reader no install, launch manga reader web app, manga reader PWA, installable manga reader, offline manga reader, webtoon reader online, browser manga reader, AniList sync, open manga reader" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
 
-<!-- Canonical: single indexable URL is the app root -->
+<!-- Canonical for the app root; public series have their own canonical URLs. -->
 <link rel="canonical" href="https://web.nyora.xyz/" />
 
 <!-- Open Graph — APP identity, action-framed, distinct from marketing -->
@@ -71,7 +70,6 @@
       "softwareVersion": "2.2.0",
       "inLanguage": "en",
       "isAccessibleForFree": true,
-      "keywords": "read manga in browser, online manga reader no install, installable PWA, offline-capable, webtoon reader, manga library, favourites, reading history, AniList tracking, cloud sync",
       "featureList": [
         "Runs entirely in the browser — no install, no account required to read",
         "Installable, offline-capable PWA",
@@ -132,7 +130,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Plus Jakarta Sans (expressive display) + Inter (crisp body/UI) — the Material 3 Expressive face. -->
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;450;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=40" />
+  <link rel="stylesheet" href="/styles.css?v=42" />
+  <link rel="stylesheet" href="/desktop.css?v=1" />
 
   <!-- Theme preflight: resolve the saved (or system) theme and stamp it on
        <html> BEFORE first paint, so the app and splash never flash the wrong
@@ -225,6 +224,8 @@
     <li>AniList tracking &amp; Google cloud sync</li>
     <li>Works in any modern browser, plus Android, Windows, macOS, Linux &amp; iOS</li>
   </ul>
+  <h2>Explore manga</h2>
+  <p><a href="/manga/">Browse the manga catalogue</a> for series summaries, related titles and your next read.</p>
   <h2>Get the app</h2>
   <ul>
     <li><a href="https://nyora.xyz" rel="noopener">Official website &amp; downloads</a></li>

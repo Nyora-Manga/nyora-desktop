@@ -5,7 +5,7 @@ import './frontend-shared-modules.mjs';
 
 // nyora-web's library tools, resolved as the desktop bundle does (native source identity).
 let tools;
-try { tools = await import('../vendor/web/web/core/library-tools.js'); }
+try { tools = await import('../vendor/web/web/desktop/library-tools.js'); }
 catch (error) { if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error; }
 const required = () => { assert(tools, 'Desktop library presentation tools are missing'); return tools; };
 const entries = [

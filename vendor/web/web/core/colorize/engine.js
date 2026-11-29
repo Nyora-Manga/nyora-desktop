@@ -3,6 +3,7 @@
 // the translator), hands it to the colorize worker, and returns an object URL
 // of the coloured page. Results are cached per page url for the session.
 
+import { runSharedInference } from '../ai-scheduler.js';
 import { api } from '../api.js';
 import { colorizeModelCached, loadColorizeModel } from './model.js';
 
@@ -38,14 +39,11 @@ const queuedPages = new Map();
 let pageQueueRunning = false;
 let pageQueueTimer = null;
 let pageSequence = 0;
+let generation = 0;
+let fetchController = new AbortController();
 
-// Blob URLs are much smaller than raw RGBA pages, but keeping an entire webtoon
-// chapter alive still grows without bound. Use a small LRU on low-memory/mobile
-// devices and a slightly larger one on desktop. The floor has to stay above the
-// number of pages a reader can have coloured on screen at once, or the cache
-// would spend its time evicting work it is about to be asked for again.
-const deviceMemory = typeof navigator !== 'undefined' ? Number(navigator.deviceMemory) || 4 : 4;
-const RESULT_CACHE_LIMIT = deviceMemory <= 4 ? 6 : 12;
+// Match the reader window: retain at most three completed colour results.
+const RESULT_CACHE_LIMIT = 3;
 
 // Revoking an object URL breaks any <img> still pointing at it, and only the
 // consumer knows which results are on screen. `isRetained` vetoes eviction for
@@ -99,20 +97,17 @@ function startWorker() {
     try { worker = new Worker(WORKER_PATH, { type: 'module' }); } catch (e) { fail(e); return; }
     worker.onerror = (e) => {
       const err = new Error((e && e.message) || 'colorize worker failed');
-      // A crash BEFORE ready rejects init. A crash AFTER ready (an OOM on a big
-      // page is the realistic case) used to hit `if (settled) return` and be
-      // swallowed whole: the worker was left running, readyPromise stayed
-      // resolved, and every in-flight runPage promise hung forever — so
-      // colorize died silently with no toast and no retry. Tear down properly
-      // and reject the in-flight work so the next page can rebuild the worker.
+      // Reject in-flight work after a crash so the reader can pause safely.
       if (!settled) { fail(err); return; }
-      // A crash after ready is almost always the page that was in flight
-      // exhausting memory. Marking it fatal is what lets colorizePage rebuild
-      // the worker and retry that page once, instead of surfacing a dead-end
-      // "Colorize failed" for a page that usually succeeds on a fresh session.
       err.colorizerFatal = true;
       readyPromise = null;
       discardWorker(err);
+    };
+    worker.onmessageerror = () => {
+      const error = new Error('Colorizer worker response could not be read');
+      if (!settled) { fail(error); return; }
+      readyPromise = null;
+      discardWorker(error);
     };
     worker.onmessage = (ev) => {
       const m = ev.data || {};
@@ -151,14 +146,14 @@ function startWorker() {
           if (error.colorizerFatal) {
             readyPromise = null;
             discardWorker(error);
-            status('Recovering colorizer…');
+            status('Colorizer paused');
           }
         }
       }
     };
     status('Preparing colorizer…');
     try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch { /* ignore */ }
-    worker.postMessage({ type: 'init' });
+    worker.postMessage({ type: 'init', constrained: navigator.maxTouchPoints > 0 || (Number(navigator.deviceMemory) || 4) <= 4 });
   });
 }
 
@@ -192,14 +187,15 @@ async function ensureWorkerModelResident() {
   });
 }
 
-async function fetchBitmap(url, headers) {
+async function fetchBitmap(url, headers, signal) {
   const abs = url.startsWith('//') ? 'https:' + url : url;
   let blob = null;
   if (/^https?:/i.test(abs) && !abs.includes('/image?u=')) {
-    try { const r = await fetch(abs, { mode: 'cors', referrerPolicy: 'no-referrer' }); if (r.ok) blob = await r.blob(); }
+    try { const r = await fetch(abs, { mode: 'cors', referrerPolicy: 'no-referrer', signal }); if (r.ok) blob = await r.blob(); }
     catch { /* proxy below */ }
   }
-  if (!blob) { const r = await fetch(api.imageUrl(abs, headers)); if (!r.ok) throw new Error(`page not readable (${r.status})`); blob = await r.blob(); }
+  if (!blob) { signal.throwIfAborted(); const r = await fetch(api.imageUrl(abs, headers), { signal }); if (!r.ok) throw new Error(`page not readable (${r.status})`); blob = await r.blob(); }
+  signal.throwIfAborted();
   return createImageBitmap(blob);
 }
 
@@ -262,14 +258,26 @@ function nextPageJob() {
   return pageQueue.splice(bestIndex, 1)[0];
 }
 
+function releaseColorizerWorker() {
+  readyPromise = null;
+  discardWorker(new DOMException('Colorizer worker released', 'AbortError'));
+}
+
 async function pumpPageQueue() {
   if (pageQueueRunning || pageQueue.length === 0) return;
   const job = nextPageJob();
   queuedPages.delete(job.url);
   pageQueueRunning = true;
+  const signal = job.signal ? AbortSignal.any([fetchController.signal, job.signal]) : fetchController.signal;
   try {
-    await ensureWorkerModelResident();
-    job.resolve(await runPage(await fetchBitmap(job.url, job.headers)));
+    job.resolve(await runSharedInference('colorize', releaseColorizerWorker, async () => {
+      signal.throwIfAborted();
+      await ensureWorkerModelResident();
+      signal.throwIfAborted();
+      const bitmap = await fetchBitmap(job.url, job.headers, signal);
+      if (signal.aborted) { bitmap.close(); signal.throwIfAborted(); }
+      return runPage(bitmap);
+    }, { signal, shouldProcess: () => !job.measure || job.measure() >= 0 }));
   } catch (error) {
     job.reject(error);
   } finally {
@@ -280,10 +288,11 @@ async function pumpPageQueue() {
 
 // Serialize the whole fetch → bitmap → inference path while allowing a page
 // that becomes visible to jump ahead of queued prefetch work.
-function enqueuePage(url, headers, priority, measure) {
+function enqueuePage(url, headers, priority, measure, signal) {
   const job = {
     url,
     headers,
+    signal,
     priority: Number.isFinite(priority) ? priority : 0,
     measure: typeof measure === 'function' ? measure : null,
     sequence: pageSequence++,
@@ -344,9 +353,13 @@ function trimResultCache(exceptKey) {
 // Colorize one page → object URL of the coloured image (cached per url).
 // `priority` is promotable while queued; viewport pages use a much higher band
 // than nearby prefetch pages.
-export async function colorizePage(url, headers, { priority = 0, measure } = {}) {
+export async function colorizePage(url, headers, { priority = 0, measure, signal } = {}) {
   priority = Number(priority) || 0;
   let entry = cache.get(url);
+  if (entry?.signal?.aborted) {
+    if (entry.url) URL.revokeObjectURL(entry.url);
+    cache.delete(url); entry = null;
+  }
   if (entry) {
     entry.priority = Math.max(entry.priority, priority);
     promoteQueuedPage(url, entry.priority, measure);
@@ -356,26 +369,30 @@ export async function colorizePage(url, headers, { priority = 0, measure } = {})
     return entry.promise;
   }
 
-  entry = { promise: null, url: null, priority };
+  entry = { promise: null, url: null, priority, signal };
   entry.promise = (async () => {
-    let res;
-    try {
-      res = await enqueuePage(url, headers, entry.priority, measure);
-    } catch (error) {
-      if (!error || error.colorizerFatal !== true) throw error;
-      // Device loss / inference-memory failures poison the current ORT session.
-      // The message handler has already torn it down; rebuild from the cached
-      // model and retry this page exactly once.
-      res = await enqueuePage(url, headers, entry.priority, measure);
-    }
+    const runGeneration = generation;
+    // Never immediately replay the same memory-heavy page after device loss.
+    // Let the reader pause the feature and leave the original image readable.
+    const res = await enqueuePage(url, headers, entry.priority, measure, signal);
+    if (runGeneration !== generation) throw new DOMException('Colorizer stopped', 'AbortError');
     if (!(res.blob instanceof Blob) || !res.blob.size) {
       throw new Error('colorizer returned an empty page');
     }
     return URL.createObjectURL(res.blob);
   })();
   cache.set(url, entry);
+  if (signal) {
+    const evict = () => {
+      if (cache.get(url) === entry) cache.delete(url);
+      if (entry.url) URL.revokeObjectURL(entry.url);
+    };
+    signal.addEventListener('abort', evict, { once: true });
+    if (signal.aborted) evict();
+  }
   entry.promise.then((objectUrl) => {
     entry.url = objectUrl;
+    if (signal?.aborted) { URL.revokeObjectURL(objectUrl); return; }
     trimResultCache(url);
   }, () => {
     if (cache.get(url) === entry) cache.delete(url);
@@ -384,7 +401,10 @@ export async function colorizePage(url, headers, { priority = 0, measure } = {})
 }
 
 export function clearColorizeCache() {
-  const stopped = new Error('colorizer stopped');
+  generation++;
+  fetchController.abort();
+  fetchController = new AbortController();
+  const stopped = new DOMException('Colorizer stopped', 'AbortError');
   // The hooks close over the reader that is going away; the pages it owned are
   // being revoked wholesale here, so it must not be told about them one by one.
   setColorizeRetention();

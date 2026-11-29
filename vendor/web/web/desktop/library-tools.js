@@ -1,7 +1,6 @@
-import { sourceId } from './source-identity.js';
+import { sourceId } from '../core/source-identity.js';
 
-// core/library-tools.js — library search, filters and sorts for hosts with platform.libraryTools.
-// Presentation only: exact source identities and acknowledged host snapshots.
+// Presentation only: exact source identities and acknowledged native snapshots.
 const identity = (manga) => {
   const source = sourceId(manga?.sourceId || manga?.source || manga?.manga?.source);
   const url = manga?.mangaUrl ?? manga?.url ?? manga?.manga?.url;

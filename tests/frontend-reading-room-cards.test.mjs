@@ -6,7 +6,7 @@ import './frontend-shared-modules.mjs';
 
 const original = await readFile(new URL('../vendor/web/web/core/ui.js', import.meta.url), 'utf8');
 const native = original;
-// The shared card with the desktop's platform hooks (Reading Room on).
+// The shared card with the desktop's platform hooks.
 const source = native;
 const { platform: desktopPlatform } = await import('../frontend/platform.js');
 const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
@@ -79,12 +79,9 @@ test('overflow favourite action retains acknowledgement before success and repor
   assert.deepEqual(failed.messages, ['Could not update favourites']);
 });
 
-test('the desktop turns Reading Room cards on; without it the shared card keeps its button role', () => {
-  assert.equal(desktopPlatform.readingRoom, true);
+test('every host gets the Reading Room card, whatever its Settings layout', () => {
   const plain = fixture({ platform: { readingRoom: false } });
-  assert.equal(plain.node.props.role, 'button');
-  assert.equal(plain.node.querySelector('.card-open'), null);
-  assert.equal(plain.node.querySelector('.card-overflow'), null);
-  plain.node.events.click();
-  assert.deepEqual(plain.calls, [['open', 'one']]);
+  assert.equal(plain.node.props.role, undefined);
+  assert.equal(plain.node.querySelector('.card-open').tag, 'button');
+  assert.equal(plain.node.querySelector('.card-overflow').tag, 'button');
 });

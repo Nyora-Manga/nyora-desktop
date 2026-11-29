@@ -1,3 +1,4 @@
+import {chaptersForBranch, nearestSlide} from '../desktop/reader-parity.js';
 // screens/reader.js — the chapter reader (full redesign, mac/linux parity).
 //
 // Renders a chapter's pages in one of three modes and matches the desktop
@@ -37,6 +38,7 @@
 // is a CSS `filter` applied to every .reader-page, edited live in the settings
 // modal and stored in the per-manga prefs.
 
+import { createPageWindow } from './reader/page-window.js';
 import { api } from '../core/api.js';
 import {
   el, $, $$, proxyImage, applyImage, toast, spinner, icon, btn, iconBtn,
@@ -45,23 +47,18 @@ import {
 } from '../core/ui.js';
 import { store, router } from '../core/store.js';
 import { platform } from '../core/platform.js';
-import { chaptersForBranch } from '../core/chapter-branches.js';
 import library from '../core/library.js';
 import tracking from '../core/tracking.js';
-import { translatePage, onTranslatorStatus } from '../core/translate/engine.js';
+import { translatePage, onTranslatorStatus, clearTranslator } from '../core/translate/engine.js';
 import { attachOverlay } from '../core/translate/overlay.js';
 import { TL_LANGS, TL_SOURCES } from '../core/translate/mt.js';
 import { colorizePage, onColorizeStatus, clearColorizeCache, colorizeModelReady, setColorizeRetention } from '../core/colorize/engine.js';
 import { pageMetrics, pagePriority } from './reader/viewport-priority.js';
 import { createAutoScroll } from './reader/auto-scroll.js';
 import { createPresentation, keepScreenAwake } from './reader/presentation.js';
-import { nearestSlide } from './reader/slides.js';
 import { getLocalReader, restoreLocalReader } from '../core/local-reader.js';
 
 export const meta = { title: 'Reader', nav: false, icon: 'library', order: 99 };
-
-// The reading modes a title's saved override may pick.
-const READER_MODES = ['WEBTOON', 'PAGED', 'PAGED_RTL', ...(platform.readerVerticalPages ? ['VERTICAL'] : [])];
 
 // Turn an internal error into something a reader should see — never the raw
 // "Unsupported source: ASURASCANS_US" / MangaSourceRef developer jargon.
@@ -199,7 +196,20 @@ export function render(view, params) {
   // translate/colorize toggles and never auto-applies them, even if the per-manga
   // prefs are on — the overlays/colorized pages simply don't appear.
   const experimental = store.get().experimental === true;
-  let translate = experimental && gp.translate === true;
+  // A killed/reloaded tab cannot run teardown. Do not restore the same heavy
+  // workload automatically and trap that tab in a crash/reload loop.
+  let aiInterrupted = false;
+  try {
+    aiInterrupted = sessionStorage.getItem('nyora.reader.ai-active') === '1';
+    sessionStorage.removeItem('nyora.reader.ai-active');
+  } catch { /* session storage may be unavailable */ }
+  if (aiInterrupted) {
+    // render is synchronous; a failed write is reported by the host (or is a browser no-op).
+    (async () => { await platform.mutate(() => store.set({ reader: { translate: false, colorize: false } })); })().catch(() => {});
+    toast('AI paused after the page reloaded. You can turn it on again in reader settings.');
+  }
+  const limitedAiMemory = navigator.maxTouchPoints > 0 || (Number(navigator.deviceMemory) || 4) <= 4;
+  let translate = experimental && !aiInterrupted && gp.translate === true;
   let translateTo = gp.translateTo || 'en';
   let translateFrom = gp.translateFrom || 'auto'; // 'auto'|'ja'|'zh'|'ko'|'en'
   // Colorize additionally requires the ~62 MB model to ALREADY be downloaded in
@@ -208,6 +218,15 @@ export function render(view, params) {
   // `colorize: true` is left in prefs from an earlier session, and no page can
   // trigger a surprise 62 MB fetch just because Experimental got switched on.
   let colorize = false; // AI manga colorization
+  function markAiActive() {
+    document.querySelectorAll('[data-ai-toggle="translate"]').forEach(input => { input.checked = translate; });
+    document.querySelectorAll('[data-ai-toggle="colorize"]').forEach(input => { input.checked = colorize; });
+    try {
+      if (translate || colorize) sessionStorage.setItem('nyora.reader.ai-active', '1');
+      else sessionStorage.removeItem('nyora.reader.ai-active');
+    } catch { /* optional recovery hint */ }
+  }
+  markAiActive();
   let colorReady = false; // model present in the cache
   if (experimental) {
     colorizeModelReady().then(async (ready) => {
@@ -219,7 +238,9 @@ export function render(view, params) {
         if (gp.colorize === true) await platform.mutate(() => store.set({ reader: { colorize: false } }));
         return;
       }
-      if (gp.colorize === true) { colorize = true; syncChrome(); beginColorizeAll(); }
+      if (gp.colorize === true && !aiInterrupted) {
+        colorize = true; markAiActive(); syncChrome(); beginColorizeAll();
+      }
     }).catch(() => {});
   }
   // On phones the reader area is already narrow, so the full column width is the
@@ -244,8 +265,6 @@ export function render(view, params) {
 
   // ── teardown / keyboard ────────────────────────────────────────────────
   function onKey(e) {
-    // App shortcuts (Cmd/Ctrl/Alt), IME composition and any editable target — including one inside
-    // a shadow root, which e.target hides — never turn pages.
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     const keyTargets = e.composedPath ? e.composedPath() : [e.target];
     if (keyTargets.some(node => node && (['INPUT', 'TEXTAREA', 'SELECT'].includes(node.tagName) || node.isContentEditable))) return;
@@ -289,6 +308,7 @@ export function render(view, params) {
 
   function teardown() {
     st.destroyed = true;
+    pageWindow?.clear();
     document.removeEventListener('keydown', onKey);
     wake.dispose();
     presentation.dispose();
@@ -296,6 +316,10 @@ export function render(view, params) {
     auto.cancel();
     resetTranslations();
     resetColorize();
+    clearTranslator();
+    onTranslatorStatus(null);
+    onColorizeStatus(null);
+    try { sessionStorage.removeItem('nyora.reader.ai-active'); } catch { /* ignore */ }
     clearColorizeCache();  // revoke the session's cached full-res colorized blob URLs
     if (local) { local.state.page = st.currentPage; local.dispose(); }
     if (scrollListener) { (scrollTarget || window).removeEventListener('scroll', scrollListener); scrollListener = null; scrollTarget = null; }
@@ -369,7 +393,7 @@ export function render(view, params) {
         toast('Loading chapter…');
         const data = await readPages(ch.url);
         pages = data.pages || [];
-        pagesCache.set(ch.url, pages);
+        cachePages(ch.url, pages);
       }
       if (st.destroyed) return;
       if (!pages.length) { toast('That chapter has no pages.'); return; }
@@ -475,7 +499,6 @@ export function render(view, params) {
         }
       } catch { /* history unavailable — keep what we have */ }
     }
-    // Previous / next chapter stay in the open chapter's translation branch.
     st.chapters = chaptersForBranch((details && details.chapters) || st.chapters || [], st.chapterUrl);
     st.index = st.chapters.findIndex((c) => c.url === st.chapterUrl);
     if (st.index < 0) st.index = 0;
@@ -518,7 +541,7 @@ export function render(view, params) {
           invert: Number(p.invert) || 0,
           palette: p.palette || '',
         };
-        if (p.readerMode && READER_MODES.includes(p.readerMode)) mode = p.readerMode;
+        if (p.readerMode && ['WEBTOON', 'PAGED', 'PAGED_RTL', 'VERTICAL'].includes(p.readerMode)) mode = p.readerMode;
         if (p.readerFit && ['WIDTH', 'HEIGHT'].includes(p.readerFit)) fit = p.readerFit;
         if (typeof p.prefetch === 'boolean') prefetch = p.prefetch;
         if (p.webtoonWidth) webtoonWidth = clampWidth(p.webtoonWidth);
@@ -546,7 +569,7 @@ export function render(view, params) {
       const data = await (pagesPromise || readPages(st.chapterUrl));
       if (st.destroyed) return;
       st.pages = data.pages || [];
-      pagesCache.set(st.chapterUrl, st.pages);
+      cachePages(st.chapterUrl, st.pages);
       // Resume to the requested page (clamped) — renderReader positions to it.
       st.currentPage = Math.max(0, Math.min(st.pages.length - 1, Number(startPage) || 0));
       renderReader();
@@ -660,13 +683,22 @@ export function render(view, params) {
   // Chapter pages cache — prefetched chapters swap in instantly.
   const pagesCache = new Map(); // chapterUrl → pages[]
 
+  function cachePages(url, pages) {
+    pagesCache.delete(url);
+    pagesCache.set(url, pages);
+    while (pagesCache.size > 3) pagesCache.delete(pagesCache.keys().next().value);
+  }
+
   function maybePrefetch() {
     if (!prefetch) return;
     const next = st.index + nextDelta();
     if (next < 0 || next >= st.chapters.length) return;
     const url = st.chapters[next].url;
     if (pagesCache.has(url)) return;
-    readPages(url).then((d) => pagesCache.set(url, d.pages || [])).catch(() => {});
+    readPages(url).then((d) => {
+      if (st.destroyed) return;
+      cachePages(url, d.pages || []);
+    }).catch(() => {});
   }
 
   // ── in-image AI translation ───────────────────────────────────────────────
@@ -687,7 +719,7 @@ export function render(view, params) {
           tlObserver.unobserve(en.target);
           queueTranslate(en.target);
         }
-      }, { rootMargin: '75% 0px' });
+      }, { rootMargin: '0px' });
     }
     return tlObserver;
   }
@@ -735,21 +767,29 @@ export function render(view, params) {
     if (tlHandles.has(img)) return;
     const handle = attachOverlay(img);
     tlHandles.set(img, handle);
+    const source = await resolveSourceLang();
+    if (st.destroyed || !translate || tlHandles.get(img) !== handle) return;
     translatePage({
       url: img.__tlPage.url,
       headers: img.__tlPage.headers,
       target: translateTo,
-      source: await resolveSourceLang(),
+      source,
+      signal: img.__aiController.signal,
+      shouldProcess: () => !st.destroyed && translate && img.isConnected,
       title: (st.manga && !st.manga.__placeholder && st.manga.title) || '',
       onUpdate: ({ blocks, texts, progress }) => {
         if (st.destroyed || !translate || tlHandles.get(img) !== handle) return;
         handle.setBlocks(blocks, texts, progress);
       },
     }).catch((e) => {
-      if (tlHandles.get(img) === handle) { handle.destroy(); tlHandles.delete(img); }
-      if (!tlErrorToasted && !st.destroyed && translate) {
+      if (tlHandles.get(img) === handle) {
+        handle.destroy(); tlHandles.delete(img);
+        if (e?.name === 'AbortError' && !st.destroyed && translate && img.isConnected) observeTranslate(img);
+      }
+      if (!tlErrorToasted && !st.destroyed && translate && e?.name !== 'AbortError') {
         tlErrorToasted = true;
-        toast('Translation failed: ' + ((e && e.message) || e));
+        setTranslate(false);
+        toast('Translation paused: ' + ((e && e.message) || e));
       }
     });
   }
@@ -766,10 +806,12 @@ export function render(view, params) {
 
   async function setTranslate(on) {
     translate = !!on;
+    if (on) tlErrorToasted = false;
+    markAiActive();
     await platform.mutate(() => store.set({ reader: { translate } }));
     await savePrefs();
     if (translate) beginTranslateAll();
-    else resetTranslations();
+    else { resetTranslations(); clearTranslator(); }
     syncChrome(); // the overlay eye toggle appears/disappears with the feature
   }
 
@@ -802,7 +844,7 @@ export function render(view, params) {
     tlSrcPromise = null;
     await platform.mutate(() => store.set({ reader: { translateFrom } }));
     await savePrefs();
-    if (translate) { resetTranslations(); beginTranslateAll(); }
+    if (translate) { resetTranslations(); clearTranslator(); beginTranslateAll(); }
   }
 
   // ── Colorize (on-device manga colorization) ───────────────────────────────
@@ -848,19 +890,22 @@ export function render(view, params) {
   // colorized flag keeps it out of the observers), so on-screen pages are held
   // back and an evicted page is put back to its original image — ready to be
   // coloured again from cache-warm state if the reader scrolls to it.
-  setColorizeRetention({
-    isRetained: (pageUrl) => colorizedPageImages(pageUrl).some((img) => img.isConnected
-      && pageMetrics(img, colorizeContentRoot()).visible),
-    onEvicted: (pageUrl) => {
-      if (st.destroyed) return;
-      colorizedPageImages(pageUrl).forEach((img) => {
-        if (img.__colorized !== true) return;
-        img.__colorized = false;
-        if (img.__colorOrig != null) { img.src = img.__colorOrig; img.__colorOrig = null; }
-        observeColorize(img);
-      });
-    },
-  });
+  function retainColorizedPages() {
+    setColorizeRetention({
+      isRetained: (pageUrl) => colorizedPageImages(pageUrl).some((img) => img.isConnected
+        && pageMetrics(img, colorizeContentRoot()).visible),
+      onEvicted: (pageUrl) => {
+        if (st.destroyed) return;
+        colorizedPageImages(pageUrl).forEach((img) => {
+          if (img.__colorized !== true) return;
+          img.__colorized = false;
+          if (img.__colorOrig != null) { img.src = img.__colorOrig; img.__colorOrig = null; }
+          observeColorize(img);
+        });
+      },
+    });
+  }
+  retainColorizedPages();
 
   function colorizeObservers() {
     if (!colorizeNearObserver) {
@@ -871,7 +916,7 @@ export function render(view, params) {
         }
       // Grow on both axes: vertical webtoon pages and horizontal paged slides
       // can warm nearby content without sharing the visible-page priority band.
-      }, { rootMargin: '75%', threshold: 0 });
+      }, { rootMargin: limitedAiMemory ? '0px' : '75%', threshold: 0 });
     }
     if (!colorizeVisibleObserver) {
       colorizeVisibleObserver = new IntersectionObserver((entries) => {
@@ -892,14 +937,14 @@ export function render(view, params) {
     if (img.__colorPending) {
       // Calling again does not duplicate work; it promotes the existing queue
       // entry when this page moved from the near band into the viewport.
-      colorizePage(img.__tlPage.url, img.__tlPage.headers, { priority, measure }).catch(() => {});
+      colorizePage(img.__tlPage.url, img.__tlPage.headers, { priority, measure, signal: img.__aiController.signal }).catch(() => {});
       return img.__colorPending;
     }
     if (!colorizeStarted) { colorizeStarted = true; toast('Colorizing visible page… loading model into memory'); }
 
     const task = (async () => {
       try {
-        const url = await colorizePage(img.__tlPage.url, img.__tlPage.headers, { priority, measure });
+        const url = await colorizePage(img.__tlPage.url, img.__tlPage.headers, { priority, measure, signal: img.__aiController.signal });
         if (st.destroyed || !colorize || !img.isConnected) return;
         if (img.__colorOrig == null) img.__colorOrig = img.getAttribute('src') || '';
         img.src = url;
@@ -908,7 +953,11 @@ export function render(view, params) {
         // scroll instead of being stranded on its black-and-white original.
         img.__colorized = true;
       } catch (e) {
-        if (!st.destroyed && colorize) toast('Colorize failed: ' + ((e && e.message) || e));
+        if (!st.destroyed && colorize && e?.name !== 'AbortError') {
+          setColorize(false);
+          syncChrome();
+          toast('Colorization paused: ' + ((e && e.message) || e));
+        }
       } finally {
         if (img.__colorPending === task) img.__colorPending = null;
       }
@@ -928,6 +977,7 @@ export function render(view, params) {
     });
   }
   function beginColorizeAll() {
+    retainColorizedPages();
     const imgs = $$('img.reader-page', view);
     const withPage = imgs.filter((img) => img.__tlPage);
     toast(`Colorize: watching ${withPage.length}/${imgs.length} page${imgs.length === 1 ? '' : 's'}`);
@@ -945,12 +995,13 @@ export function render(view, params) {
   }
   async function setColorize(on) {
     colorize = !!on;
+    markAiActive();
     colorizeStarted = false;
     await platform.mutate(() => store.set({ reader: { colorize } }));
     if (colorize) toast('AI colorize on');
     await savePrefs();
     if (colorize) beginColorizeAll();
-    else { resetColorize(); restoreColorize(); }
+    else { resetColorize(); restoreColorize(); clearColorizeCache(); }
     $$('.reader-color-toggle', view).forEach((n) => n.classList.toggle('active', colorize));
   }
 
@@ -1015,6 +1066,7 @@ export function render(view, params) {
     recordHistory(st.currentPage);
     checkBookmark();
     if (mode === 'WEBTOON') {
+      eagerWebtoon(st.currentPage);
       if (scrollIntoView) {
         const img = $(`[data-page="${st.currentPage}"]`, view);
         if (img) img.scrollIntoView({ behavior: scrollIntoView === 'instant' ? 'auto' : 'smooth', block: 'start' });
@@ -1060,7 +1112,23 @@ export function render(view, params) {
   // ── DOM helpers ────────────────────────────────────────────────────────────
   const filterStr = () => buildFilter(st.grade);
 
+  const pageWindow = createPageWindow({
+    createImage: (p, i) => loadedPageImg(p, i),
+    onRelease(img) {
+      img.__aiController?.abort();
+      tlObserver?.unobserve(img);
+      colorizeNearObserver?.unobserve(img);
+      colorizeVisibleObserver?.unobserve(img);
+      tlHandles.get(img)?.destroy();
+      tlHandles.delete(img);
+    },
+  });
+
   function pageImg(p, i) {
+    return pageWindow ? pageWindow.slot(p, i) : loadedPageImg(p, i);
+  }
+
+  function loadedPageImg(p, i) {
     const img = el('img', {
       class: 'reader-page',
       loading: 'lazy',
@@ -1068,6 +1136,7 @@ export function render(view, params) {
       alt: `Page ${i + 1}`,
       'data-page': String(i),
     });
+    img.__aiController = new AbortController();
     // Derive a source-domain Referer (like Android) for the proxy fallback —
     // many CDNs gate page images on it. Page-supplied headers win.
     const dom = st.manga && st.manga.source && st.manga.source.domain;
@@ -1081,7 +1150,7 @@ export function render(view, params) {
         img.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
       }
     }, { once: true });
-    applyImage(img, p.url, headers, () => { img.replaceWith(brokenPage(p, i)); });
+    applyImage(img, p.url, headers, () => { if (img.isConnected) img.replaceWith(brokenPage(p, i)); });
     img.__tlPage = { url: p.url, headers };
     observeTranslate(img);
     observeColorize(img);
@@ -1114,7 +1183,7 @@ export function render(view, params) {
         icon('close'), `Page ${i + 1} failed to load`),
       btn('Reload', {
         variant: 'ghost', class: 'btn-sm', icon: 'refresh',
-        onClick: () => node.replaceWith(pageImg(bustPage(p), i)),
+        onClick: () => { node.replaceWith(pageImg(bustPage(p), i)); pageWindow?.update(view, st.currentPage); },
       }),
     );
     return node;
@@ -1280,6 +1349,7 @@ export function render(view, params) {
   function renderReader() {
     // A running loop must not outlive the DOM it scrolls (mode/chapter change).
     auto.cancel();
+    pageWindow?.clear();
     resetTranslations();   // overlays/observer die with the old DOM
     resetColorize();       // observer dies with the old imgs (cache survives)
     zoomReset = null;   // the previous render's zoom controller is gone
@@ -1392,8 +1462,8 @@ export function render(view, params) {
         let best = 0; let bestDist = Infinity;
         reader.querySelectorAll('[data-page]').forEach((node) => {
           const r = node.getBoundingClientRect();
-          const c = r.top + r.height / 2;
-          const d = Math.abs(c - mid);
+          // A long strip containing the viewport centre is the current page.
+          const d = Math.max(r.top - mid, mid - r.bottom, 0);
           if (d < bestDist) { bestDist = d; best = Number(node.dataset.page); }
         });
         if (best !== st.currentPage) {
@@ -1501,6 +1571,7 @@ export function render(view, params) {
 
   // Eager-load the current page + a forward window so a swipe never lands on blank.
   function preloadAround(i) {
+    if (pageWindow) { pageWindow.update(view, i); return; }
     const track = $('.reader-paged-track', view);
     if (!track) return;
     for (let j = i - 1; j <= i + 3; j++) {
@@ -1512,6 +1583,7 @@ export function render(view, params) {
   // Webtoon look-ahead: promote a window of upcoming pages from lazy → eager so
   // fast scrolling doesn't outrun native lazy-loading and land on blanks.
   function eagerWebtoon(center) {
+    if (pageWindow) { pageWindow.update(view, center); return; }
     const reader = $('.reader.webtoon', view);
     if (!reader) return;
     const from = Math.max(0, center - 1);
@@ -1525,7 +1597,7 @@ export function render(view, params) {
   // Which slide is centred → currentPage (slide i shows page i).
   function updatePagedCurrent(track) {
     const r = track.getBoundingClientRect();
-    const best = nearestSlide(r, [...track.children].map((slide) => slide.getBoundingClientRect()), mode === 'VERTICAL');
+    const best = nearestSlide(r, [...track.children].map(slide=>slide.getBoundingClientRect()), mode==='VERTICAL');
     if (best !== st.currentPage) {
       st.currentPage = best;
       if (zoomReset) zoomReset();
@@ -1699,7 +1771,7 @@ export function render(view, params) {
       $$('.reader-page', view).forEach((img) => { img.style.filter = f; });
     }
     const modeSeg = segmented(
-      [{ label: 'Standard', value: 'PAGED' }, { label: 'RTL', value: 'PAGED_RTL' }, ...(platform.readerVerticalPages ? [{ label: 'Vertical', value: 'VERTICAL' }] : []), { label: 'Webtoon', value: 'WEBTOON' }],
+      [{ label: 'Standard', value: 'PAGED' }, { label: 'RTL', value: 'PAGED_RTL' }, {label:'Vertical',value:'VERTICAL'}, { label: 'Webtoon', value: 'WEBTOON' }],
       mode, (v) => setMode(v),
     );
     const fitSeg = segmented(
@@ -1747,7 +1819,7 @@ export function render(view, params) {
       inlineRow('Prefetch next chapter', prefetchSwitch)
     );
 
-    const tlInput = el('input', { type: 'checkbox' });
+    const tlInput = el('input', { type: 'checkbox', 'data-ai-toggle': 'translate' });
     tlInput.checked = translate;
     tlInput.addEventListener('change', () => setTranslate(tlInput.checked));
     const tlSwitch = el('label', { class: 'switch' }, tlInput, el('span', { class: 'slider' }));
@@ -1770,7 +1842,7 @@ export function render(view, params) {
     // on first use with progress toasts (via onColorizeStatus) — the same way the
     // translation models do — so there's no separate "download first" step.
     if (experimental) {
-      const czInput = el('input', { type: 'checkbox' });
+      const czInput = el('input', { type: 'checkbox', 'data-ai-toggle': 'colorize' });
       czInput.checked = colorize;
       czInput.addEventListener('change', () => setColorize(czInput.checked));
       const hint = colorReady ? null
@@ -1806,7 +1878,8 @@ export function render(view, params) {
     renderChips();
     colorSection.appendChild(el('div', { class: 'field', style: { marginBottom: '0' } }, el('label', null, 'Presets'), chips));
     // Translate settings only appear when experimental features are enabled.
-    const body = el('div', null, layoutSection, experimental ? tlSection : null, colorSection);
+    const body = el('div', null, layoutSection, experimental ? tlSection : null, colorSection,
+      experimental ? el('p', { class: 'hint' }, 'AI works within three pages at a time. Translation and colorization can be used together; models take turns to reduce memory use.') : null);
     modal({
       title: 'Reader Settings',
       body,

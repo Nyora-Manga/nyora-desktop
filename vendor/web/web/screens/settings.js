@@ -70,8 +70,12 @@ const EXP_CHILDREN = {
   colorization: { name: 'Colorization', sub: 'AI-colour black-and-white manga on-device', icon: 'droplet', build: buildExpColorization },
 };
 
+// Wide windows get the categories beside the open section; phones drill into one category at a
+// time. A host can ask for the wide layout at every width.
+const wideLayout = () => platform.readingRoom || matchMedia('(min-width:761px)').matches;
+
 export function render(view, params) {
-  if (platform.readingRoom) { renderReadingRoom(view, params); return; }
+  if (wideLayout()) { renderReadingRoom(view, params); return; }
   view.replaceChildren();
   const s = params && params.s;
   const sub = params && params.sub;
@@ -139,7 +143,7 @@ function renderReadingRoom(view, params) {
 function buildAppearance() {
   const prefs = store.get();
   const section = el('section', { class: 'settings-section' });
-  if (platform.readingRoom) {
+  if (wideLayout()) {
     section.append(el('aside', { class: 'reading-appearance-preview', 'aria-label': 'Live appearance preview' },
       el('span', { class: 'reading-preview-marker', 'aria-hidden': 'true' }),
       el('span', { class: 'reading-preview-label' }, 'LIVE PREVIEW'),
@@ -205,7 +209,7 @@ function buildReader() {
   const prefs = store.get();
   const r = prefs.reader || {};
   const section = el('section', { class: 'settings-section' });
-  section.append(settingRow('Default reading mode', 'New manga open in this mode; each title remembers its own override.', segmented([{ value: 'WEBTOON', label: 'Webtoon' }, { value: 'PAGED', label: 'Paged' }, { value: 'PAGED_RTL', label: 'Paged RTL' }, ...(platform.readerVerticalPages ? [{ value: 'VERTICAL', label: 'Vertical pages' }] : [])], r.mode, async (v) => await platform.mutate(() => store.set({ reader: { mode: v } })))));
+  section.append(settingRow('Default reading mode', 'New manga open in this mode; each title remembers its own override.', segmented([{ value: 'WEBTOON', label: 'Webtoon' }, { value: 'PAGED', label: 'Paged' }, { value: 'PAGED_RTL', label: 'Paged RTL' }, { value: 'VERTICAL', label: 'Vertical pages' }], r.mode, async (v) => await platform.mutate(() => store.set({ reader: { mode: v } })))));
   section.append(settingRow('Image fit', null, segmented([{ value: 'WIDTH', label: 'Width' }, { value: 'HEIGHT', label: 'Height' }], r.fit, async (v) => await platform.mutate(() => store.set({ reader: { fit: v } })))));
   section.append(settingRow('Prefetch next chapter', 'Preload the next chapter’s pages for seamless chapter turns.', switchToggle(r.prefetch, async (v) => await platform.mutate(() => store.set({ reader: { prefetch: v } })))));
 
@@ -278,10 +282,15 @@ function expModelStorageRow() {
     try {
       const cache = await caches.open('nyora-tl-models');
       const keys = await cache.keys();
-      let bytes = 0;
-      for (const req of keys) { const res = await cache.match(req); if (res) bytes += (await res.blob()).size; }
+      let bytes = 0, measured = 0;
+      // Counting downloads must never read hundreds of MB of model bodies.
+      for (const req of keys) {
+        const res = await cache.match(req);
+        const size = Number(res?.headers.get('content-length'));
+        if (size > 0) { bytes += size; measured++; }
+      }
       usage.textContent = keys.length
-        ? `${keys.length} file${keys.length === 1 ? '' : 's'} · ${(bytes / 1024 / 1024).toFixed(0)} MB`
+        ? `${keys.length} file${keys.length === 1 ? '' : 's'}${measured === keys.length ? ` · ${(bytes / 1024 / 1024).toFixed(0)} MB` : ' downloaded'}`
         : 'No models downloaded yet';
     } catch { usage.textContent = 'Unavailable'; }
   })();

@@ -1,8 +1,6 @@
 // The desktop's implementation of nyora-web's web/core/platform.js extension points. The frontend
 // build resolves every shared import of core/platform.js to this file; it must export the same names.
 import { desktopMutation } from './native-services.js';
-import { openSourceFilters as openFilterPanel } from './source-filters.js';
-import { createLibraryResume, importLibraryComics } from './library-presentation.js';
 import { applyNativeImage } from './native-images.js';
 import { sourceVerificationButton } from './source-verification.js';
 
@@ -10,26 +8,14 @@ export const platform = {
   id: 'desktop',
   // A failed write also raises the desktop's service-error banner, then rethrows.
   mutate: desktopMutation,
-  // The filter & sort panel, with presets kept in the desktop's UI preferences.
-  openSourceFilters: openFilterPanel,
-  readerVerticalPages: true,
-  chapterBranchPicker: true,
+  // The service-error banner reports a failed write, so screens do not toast it again.
+  mutateReportsErrors: true,
+  // Settings keeps its wide layout at every window width.
   readingRoom: true,
-  // Library tools read the native library snapshot, download queue and file import.
-  libraryTools: {
-    snapshot: () => globalThis.NYORA_SERVICES?.library?.snapshot() || {},
-    downloads: () => globalThis.NYORA_SERVICES?.downloads?.list() || [],
-    subscribeDownloads(listener) {
-      const nativeDownloads = globalThis.NYORA_SERVICES?.downloads;
-      const off = nativeDownloads?.subscribe(listener);
-      nativeDownloads?.hydrate().catch(() => {});
-      return off;
-    },
-    resume: (ui) => createLibraryResume({ services: globalThis.NYORA_SERVICES?.library, ...ui }),
-    importComics: (ui) => importLibraryComics({ files: globalThis.NYORA_SERVICES?.files, ...ui }),
-  },
   appTitle: 'Nyora',
   startRoute: 'library',
+  // The website's /manga/ catalogue is not part of the app.
+  mangaCatalogue: false,
   // The topbar carries the community links, with a control to hide them.
   discordNav: false,
   copy: {

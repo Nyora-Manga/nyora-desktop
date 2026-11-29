@@ -1,3 +1,4 @@
+import { catalogueFetch } from './app-session.js';
 // REST client for the data-driven Nyora helper. Public content is read-only;
 // personal library and source preferences belong to this browser. Parser failures
 // surface to the caller; the browser does not execute source parsers.
@@ -9,6 +10,7 @@ import { requireSourceId, sourceId } from './source-identity.js';
 import * as sourcePreferences from './source-preferences.js';
 import { migrateWebSources, sourceMigrationPending } from './source-migration.js';
 import { CircuitBreaker, decorrelatedJitter, sleep } from './net.js';
+import { CLOUDFLARE_SOURCES } from './cloudflare-sources.js';
 
 // ---- low-level helpers -------------------------------------------------
 
@@ -164,7 +166,9 @@ async function helperAttempt(base, path, init, outer) {
   const relay = () => ctrl.abort();
   if (outer) outer.addEventListener('abort', relay, { once: true });
   try {
-    const res = await fetch(base + helperPath(path), { ...init, signal: ctrl.signal });
+    const res = String(path).split('?')[0] === '/sources/catalog'
+      ? await catalogueFetch(base, helperPath(path), { ...init, signal: ctrl.signal })
+      : await fetch(base + helperPath(path), { ...init, signal: ctrl.signal });
     if (HELPER_FAILOVER_STATUS.has(res.status)) {
       const nodeFault = HELPER_NODE_FAULT_STATUS.has(res.status);
       // A source-level failure still proves the node is up and answering.
@@ -350,7 +354,10 @@ async function fetchCatalog() {
   }
   // The helper owns runtime support, broken-source and browser-solver filtering.
   migrateWebSources(library, list);
-  _catalogCache = list.filter((e) => !e.isBroken);
+  // Sources behind Cloudflare need a real browser to pass the challenge, which
+  // only the desktop app has. Hide them on web instead of offering sources that
+  // fail on every request.
+  _catalogCache = list.filter((e) => !e.isBroken && !CLOUDFLARE_SOURCES.has(e.id.toLowerCase()));
   _nsfwIds = new Set(_catalogCache.filter(isNsfwSource).map((e) => e.id));
   return _catalogCache;
 }

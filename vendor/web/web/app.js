@@ -1,3 +1,4 @@
+import { mountBrowserDesktop } from './desktop/browser-shell.js';
 // Nyora Web — app shell bootstrap + router dispatch.
 //
 // router.start() only fires the onChange listener with the parsed route; it does
@@ -75,7 +76,7 @@ const metas = {
 const NAV_GROUPS = [
   { label: 'Library', items: [
     { key: 'history', label: 'History', icon: 'history' },
-    { key: 'library', label: 'Favourites', icon: 'heart' },
+    { key: 'library', label: 'Library', icon: 'heart' },
     { key: 'local', label: 'Local', icon: 'folder' },
     { key: 'bookmarks', label: 'Bookmarks', icon: 'bookmark' },
     { key: 'downloads', label: 'Downloads', icon: 'download' },
@@ -85,7 +86,7 @@ const NAV_GROUPS = [
     // The old second "Discover" (suggestions.js, MangaBaka grid) was removed from the nav
     // to avoid two Discover entries; it stays as the "Show all" drill-down only.
     { key: 'discover', label: 'Discover', icon: 'home' },
-    { key: 'explore', label: 'Explore', icon: 'compass' },
+    { key: 'explore', label: 'Sources', icon: 'compass' },
     { key: 'updates', label: 'Updates', icon: 'bell' },
     { key: 'browser', label: 'Browser', icon: 'globe' },
   ] },
@@ -110,6 +111,8 @@ function continueReading() {
 }
 
 const BASE_TITLE = platform.appTitle;
+// The host's start screen, else Library on wide windows and Discover on phones.
+const startRoute = () => platform.startRoute || (matchMedia('(min-width:761px)').matches ? 'library' : 'discover');
 const view = $('#view');
 
 // Per-route scroll memory: returning to a list (e.g. back from a manga) restores
@@ -174,7 +177,8 @@ function dispatch(route) {
 function syncNav(name) {
   const items = document.querySelectorAll('#sidebar [data-route]');
   for (const item of items) {
-    const on = item.getAttribute('data-route') === name;
+    const itemRoute = item.getAttribute('data-route');
+    const on = itemRoute === name || (itemRoute === 'library' && document.documentElement.dataset.nyoraPlatform === 'desktop' && ['history','bookmarks','stats'].includes(name));
     item.classList.toggle('active', on);
     if (on) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
   }
@@ -349,39 +353,29 @@ function buildMobileSearchPanel() {
   });
 }
 
-// Mobile bottom tab bar (app-like), styled as a floating rounded pill to match
-// the android app. Four primary destinations — Discover / Library / Explore /
-// History — with a detached circular "continue reading" reader FAB to the
-// right. The rest of the destinations live in the drawer. Shown only at the
-// phone breakpoint (CSS-gated).
-const TABBAR_KEYS = ['discover', 'library', 'explore', 'history'];
-// Bottom-nav glyphs mirroring the nyora-android design (chart / bars / compass /
-// clock), independent of the sidebar icons.
-const TABBAR_ICONS = { discover: 'trending', library: 'bars', explore: 'compass', history: 'history' };
+// Shared desktop destinations, arranged for one-handed phone navigation.
+// Resume reading remains available in Library and the navigation drawer.
+const TABBAR_KEYS = ['library', 'discover', 'explore', 'updates', 'settings'];
+const TABBAR_ICONS = { library:'heart', discover:'home', explore:'compass', updates:'bell', settings:'settings' };
+const TABBAR_LABELS = { library:'Library', discover:'Discover', explore:'Sources', updates:'Updates', settings:'Settings' };
 function buildTabbar() {
   const bar = $('#tabbar');
   if (!bar) return;
+  bar.setAttribute('aria-label', 'Main navigation');
   const pill = el('div', { class: 'tabbar-pill' },
     ...TABBAR_KEYS.filter((k) => metas[k]).map((key) =>
       el('a', { 'data-tab': key, href: `#/${key}`, onClick: () => { document.body.classList.remove('nav-open'); } },
         icon(TABBAR_ICONS[key] || metas[key].icon),
-        el('span', null, metas[key].title),
+        el('span', null, TABBAR_LABELS[key] || metas[key].title),
       ),
     ),
   );
-  const fab = el('button', {
-    id: 'readerFab',
-    class: 'tabbar-fab',
-    type: 'button',
-    'aria-label': 'Continue reading',
-    title: 'Continue reading',
-    onClick: () => { document.body.classList.remove('nav-open'); continueReading(); },
-  }, icon('read'));
-  bar.replaceChildren(pill, fab);
+  bar.replaceChildren(pill);
 }
 function syncTabbar(name) {
   for (const a of document.querySelectorAll('#tabbar [data-tab]')) {
-    const on = a.getAttribute('data-tab') === name;
+    const tab = a.getAttribute('data-tab');
+    const on = tab === name || (tab === 'library' && ['history', 'bookmarks', 'stats', 'downloads', 'local'].includes(name));
     a.classList.toggle('active', on);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
@@ -451,6 +445,7 @@ setupInstallPrompt();
 setupPullToRefresh();
 registerServiceWorker();
 router.onChange(dispatch);
+mountBrowserDesktop({ router, store, buildSidebar, syncNav, render: dispatch });
 
 // First-run welcome / start screen (sign in with Google, continue as guest,
 // restore from backup). Show it BEFORE any main content renders so the app shell
@@ -460,9 +455,9 @@ if (shouldShowWelcome()) {
   // Genuine first run — the welcome screen is the introduction, so record the
   // version rather than stacking a "what's new" dialog on top of it.
   markChangelogSeen();
-  showWelcome(() => router.start(routes, platform.startRoute));
+  showWelcome(() => router.start(routes, startRoute()));
 } else {
-  router.start(routes, platform.startRoute);
+  router.start(routes, startRoute());
   // Existing installs have no stored version, so this fires once for people
   // already using the app. Wait for the splash to clear so it doesn't animate
   // in behind it.

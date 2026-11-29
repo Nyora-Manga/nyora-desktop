@@ -5,8 +5,10 @@ import { parse } from 'acorn';
 import './frontend-shared-modules.mjs';
 
 // The shared Library screen with the desktop's platform hooks, as the desktop bundle resolves it.
-const tools = await import('../vendor/web/web/core/library-tools.js');
+const tools = await import('../vendor/web/web/desktop/library-tools.js');
 const { platform: desktopPlatform } = await import('../frontend/platform.js');
+// The modules the desktop build swaps in for web/desktop/browser-services.js and library-presentation.js.
+const presentation = await import('../frontend/library-presentation.js');
 const original = await readFile(new URL('../vendor/web/web/screens/library.js', import.meta.url), 'utf8');
 const source = original;
 const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
@@ -23,7 +25,8 @@ function libraryFixture(rows = [
     append(...items){this.children.push(...items);}, appendChild(item){if(item.tag==='fragment')this.children.push(...item.children);else this.children.push(item);return item;}, replaceChildren(...items){this.children=items;},
   });
   const view = node('main'), chips=[], segments=[], observers=[];
-  const deps = { ...tools, platform, el:node, btn:(label,props)=>node('button',props,label), chip:(label,props)=>{const pill=node('button',props,label);chips.push(pill);return pill;},
+  const deps = { ...tools, ...presentation, platform, el:node,
+    browserLibrary:{snapshot:()=>({})}, browserFiles:{select:async()=>[]}, downloads:{list:()=>[],subscribe:()=>()=>{}}, btn:(label,props)=>node('button',props,label), chip:(label,props)=>{const pill=node('button',props,label);chips.push(pill);return pill;},
     card:manga=>node('card',{manga}), toast:()=>{}, skeletonCard:()=>node('skeleton'), icon:()=>node('icon'), emptyState:message=>node('empty',{},message),errorBox:message=>node('error',{},message),
     promptDialog:()=>{},confirmDialog:()=>{},modal:()=>{},attachContextMenu:()=>{},segmented:(options,value,onChange)=>{const segment=node('segmented',{options,value,onChange});segments.push(segment);return segment;},
     library:{onChange:()=>()=>{},favourites:()=>({entries:rows}),categories:()=>({categories:[{id:7,title:'Selected',mangaCount:1}]}),categoryManga:()=>({entries:[rows[1]]}),history:()=>({entries:[{sourceId:'data:ALPHA',mangaUrl:'/blue',updatedAt:2}]})},
@@ -56,12 +59,10 @@ test('Library renders only the first card chunk and still grows the filtered gri
   f.observers[0].callback([{isIntersecting:true}]);assert.equal(f.titles().length,48);
   f.observers[0].callback([{isIntersecting:true}]);assert.equal(f.titles().length,60);
 });
-test('the desktop turns the library tools on; without them the shared Library keeps its plain sort', () => {
-  assert.equal(typeof desktopPlatform.libraryTools?.snapshot, 'function');
-  const plain = fixture(undefined, { libraryTools: null });
-  assert.equal(plain.find('Search your library'), undefined);
-  assert.equal(plain.find('Library filters'), undefined);
-  assert.deepEqual(plain.segments[1].props.options.map(option => option.value), ['recent', 'title']);
+test('the Library tools are shared: the desktop no longer supplies them through a platform hook', () => {
+  assert.equal('libraryTools' in desktopPlatform, false);
+  assert.match(source, /^import \{ browserLibrary, browserFiles \} from '\.\.\/desktop\/browser-services\.js';$/m);
+  assert.deepEqual(fixture().find('Sort library').children.map(option => option.props.value), tools.LIBRARY_SORTS.map(option => option.value));
 });
 
 test('empty Library hides inapplicable controls and exposes both ways to begin', () => {

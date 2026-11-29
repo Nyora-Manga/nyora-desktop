@@ -1,3 +1,4 @@
+import {chapterBranch} from '../desktop/reader-parity.js';
 // screens/details.js — the hero screen for a single manga.
 
 import { api } from '../core/api.js';
@@ -10,7 +11,6 @@ import library from '../core/library.js';
 import { downloads } from '../core/downloads.js';
 import tracking from '../core/tracking.js';
 import { platform } from '../core/platform.js';
-import { chapterBranch } from '../core/chapter-branches.js';
 
 export const meta = { title: 'Details', nav: false, icon: 'info', order: 99 };
 
@@ -372,8 +372,8 @@ function buildDetails(view, sid, url, manga, chapters, params) {
       onClick: () => { if (state2.sortKey === 'date') state2.asc = !state2.asc; else { state2.sortKey = 'date'; state2.asc = false; } renderRows(); } },
   ], r.left, r.bottom + 6); }, 'Sort');
   const markAllBtn = iconBtn('check', (e) => { const r = e.currentTarget.getBoundingClientRect(); contextMenu([
-    { label: 'Mark all as read', icon: 'check', onClick: async () => { for (const c of readingOrder) { overrides.read.add(c.url); overrides.unread.delete(c.url); } await saveOverrides(mangaId, overrides); renderRows(); toast('Marked all read'); } },
-    { label: 'Mark all as unread', onClick: async () => { for (const c of readingOrder) { overrides.unread.add(c.url); overrides.read.delete(c.url); } await saveOverrides(mangaId, overrides); renderRows(); toast('Marked all unread'); } },
+    { label: 'Mark all as read', icon: 'check', onClick: async () => { for (const c of readingOrder.filter(inBranch)) { overrides.read.add(c.url); overrides.unread.delete(c.url); } await saveOverrides(mangaId, overrides); renderRows(); toast('Marked all read'); } },
+    { label: 'Mark all as unread', onClick: async () => { for (const c of readingOrder.filter(inBranch)) { overrides.unread.add(c.url); overrides.read.delete(c.url); } await saveOverrides(mangaId, overrides); renderRows(); toast('Marked all unread'); } },
   ], r.left, r.bottom + 6); }, 'Mark');
 
   const branches = [...new Set(chapters.map(chapterBranch))];
@@ -396,9 +396,9 @@ function buildDetails(view, sid, url, manga, chapters, params) {
   const chapters2 = el('div', { class: 'd2-chapters' },
     el('div', { class: 'd2-toolbar' },
       el('div', { class: 'd2-toolbar-l' }, el('h2', null, 'Chapters'), countEl),
-      el('div', { class: 'd2-toolbar-r' }, platform.chapterBranchPicker ? branchSelect : null, markAllBtn, filterBtn, sortBtn),
+      el('div', { class: 'd2-toolbar-r' }, branchSelect, markAllBtn, filterBtn, sortBtn),
     ),
-    platform.readingRoom ? el('div', { class: 'reading-chapter-searchbar' }, chapterSearch) : null,
+    el('div', { class: 'reading-chapter-searchbar' }, chapterSearch),
     el('div', { class: 'd2-chapter-scroll' }, listHost),
   );
 

@@ -845,32 +845,19 @@ export function card(manga, onClick) {
   // Cover + title live inside a .card-body wrapper (not slotted directly into the
   // md-card) — slotted content has a Chromium overflow-clip paint bug that let the
   // title's clamped 3rd line bleed through; as a normal descendant it clips right.
-  // Reading Room cards open through a real button inside the card (so the card's other controls
-  // are not nested in a role=button), name their source, and add a visible actions button.
-  const roomCard = platform.readingRoom;
   const node = el(
     'md-elevated-card',
-    roomCard ? { class: 'card reading-room-card' } : { class: 'card', role: 'button', tabindex: '0' },
-    el(roomCard ? 'button' : 'div', roomCard ? { class: 'card-body card-open', type: 'button', 'aria-label': 'Open ' + (title || 'Untitled'), disabled: !onClick } : { class: 'card-body' },
+    { class: 'card reading-room-card' },
+    el('button', { class: 'card-body card-open', type: 'button', 'aria-label': 'Open ' + (title || 'Untitled'), disabled: !onClick },
       coverWrap,
       el('div', { class: 'title', title: manga.title || '' }, manga.title || 'Untitled'),
     ),
   );
-  if (roomCard) {
-    const openButton = node.querySelector('.card-open');
-    if (onClick) openButton.addEventListener('click', () => onClick(manga));
-    const source = manga.source;
-    const sourceLabel = typeof source === 'string' ? source : source?.title || source?.name || source?.id;
-    if (sourceLabel) openButton.appendChild(el('span', { class: 'card-source', title: String(sourceLabel).replace(/^data:/, '') }, String(sourceLabel).replace(/^data:/, '')));
-  } else if (onClick) {
-    node.addEventListener('click', () => onClick(manga));
-    node.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        onClick(manga);
-      }
-    });
-  }
+  const openButton = node.querySelector('.card-open');
+  if (onClick) openButton.addEventListener('click', () => onClick(manga));
+  const source = manga.source;
+  const sourceLabel = typeof source === 'string' ? source : source?.title || source?.name || source?.id;
+  if (sourceLabel) openButton.appendChild(el('span', { class: 'card-source', title: String(sourceLabel).replace(/^data:/, '') }, String(sourceLabel).replace(/^data:/, '')));
   // Long-press / right-click → Material action menu (replaces the native one).
   const getCardActions = () => {
     const fav = library.isFavourite(manga.id);
@@ -897,16 +884,14 @@ export function card(manga, onClick) {
     ];
   };
   attachContextMenu(node, getCardActions);
-  if (roomCard) {
-    const more = el('button', { class: 'card-overflow', type: 'button', 'aria-haspopup': 'menu', 'aria-label': 'Actions for ' + (title || 'Untitled'), title: 'Title actions' }, '⋯');
-    more.addEventListener('click', (event) => {
-      event.stopPropagation();
-      more.focus();
-      const bounds = more.getBoundingClientRect();
-      contextMenu(getCardActions(), bounds.left, bounds.bottom + 4);
-    });
-    node.appendChild(more);
-  }
+  const more = el('button', { class: 'card-overflow', type: 'button', 'aria-haspopup': 'menu', 'aria-label': 'Actions for ' + (title || 'Untitled'), title: 'Title actions' }, '⋯');
+  more.addEventListener('click', event => {
+    event.stopPropagation();
+    more.focus();
+    const bounds = more.getBoundingClientRect();
+    contextMenu(getCardActions(), bounds.left, bounds.bottom + 4);
+  });
+  node.appendChild(more);
   return node;
 }
 

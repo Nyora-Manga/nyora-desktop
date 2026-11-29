@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // The filter state module is nyora-web's; the desktop panel imports it as nyora-shared-source-filter-state.
-const filters = await import('../vendor/web/web/core/source-filter-state.js').catch(() => ({}));
+const filters = await import('../vendor/web/web/desktop/source-filter-state.js').catch(() => ({}));
 const options = { multipleTags: true, tagsExclusion: true, searchWithFilters: true,
   tags: [{ key: 'id-1', title: 'Adventure' }, { key: 'id-2', title: 'Drama' }],
   filters: [{ name: 'Sort', typeName: 'text', values: ['ALPHABETICAL', 'UPDATED'] }, { name: 'State', typeName: 'text', values: ['ONGOING', 'FINISHED'] }, { name: 'Year', typeName: 'text', values: [] }] };
@@ -49,15 +49,17 @@ test('multi-value axes round trip and prune stale values while single-value sour
   assert.deepEqual(filters.toWireFilters({State:['ONGOING','FINISHED']}, options),[{name:'State',type:'text',value:'ONGOING'}]);
 });
 
-test('the desktop platform opens its filter panel against the shared filter state', async () => {
+test('the desktop swaps in its own filter panel against the shared filter state', async () => {
   const {readFile}=await import('node:fs/promises');
   const platform=await readFile(new URL('../frontend/platform.js',import.meta.url),'utf8');
-  assert.match(platform,/^import \{ openSourceFilters as openFilterPanel \} from '\.\/source-filters\.js';$/m);
-  assert.match(platform,/^ {2}openSourceFilters: openFilterPanel,$/m);
+  assert.doesNotMatch(platform,/openSourceFilters/);
   const panel=await readFile(new URL('../frontend/source-filters.js',import.meta.url),'utf8');
   assert.match(panel,/from 'nyora-shared-source-filter-state';/);
+  assert.match(panel,/^import \{ nativeServices \} from '\.\/native-services\.js';$/m);
   const build=await readFile(new URL('../scripts/build-frontend.mjs',import.meta.url),'utf8');
-  assert.match(build,/nyora-shared-source-filter-state\$\/ \}, \(\) => \(\{ path: resolve\(stagedWeb, 'core\/source-filter-state\.js'\) \}\)/);
+  assert.match(build,/nyora-shared-source-filter-state\$\/ \}, \(\) => \(\{ path: resolve\(stagedWeb, 'desktop\/source-filter-state\.js'\) \}\)/);
+  assert.match(build,/'desktop\/source-filters\.js': 'source-filters\.js'/);
   const explore=await readFile(new URL('../vendor/web/web/screens/explore.js',import.meta.url),'utf8');
-  assert.match(explore,/platform\.openSourceFilters\(\{ el, btn, modal, api, source: store\.source,/);
+  assert.match(explore,/^import \{ openSourceFilters \} from '\.\.\/desktop\/source-filters\.js';$/m);
+  assert.match(explore,/openSourceFilters\(\{el,btn,modal,api,source:store\.source,/);
 });
