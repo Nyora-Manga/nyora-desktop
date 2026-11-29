@@ -11,6 +11,7 @@ export const platform = {
   openSourceFilters: openFilterPanel,
   readerVerticalPages: true,
   chapterBranchPicker: true,
+  readingRoom: true,
 };
 
 export default platform;

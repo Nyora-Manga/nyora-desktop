@@ -5,7 +5,6 @@ import { parse } from 'acorn';
 import { overlaySettings } from '../scripts/frontend-overlay.mjs';
 import { overlayNativeMisc, overlayNativeSettings } from '../scripts/native-service-overlay.mjs';
 import { awaitNativeMutations } from '../scripts/native-mutation-overlay.mjs';
-import { overlayReadingRoom } from '../scripts/reading-room-overlay.mjs';
 import { webRoot } from '../scripts/build-frontend.mjs';
 import { chapterBranch } from '../vendor/web/web/core/chapter-branches.js';
 
@@ -15,7 +14,7 @@ for (const name of ['explore', 'settings', 'downloads', 'discover', 'details']) 
   let source = await readFile(`${webRoot}/web/${key}`, 'utf8');
   if (name === 'settings') source = overlayNativeSettings(overlaySettings(source));
   source = awaitNativeMutations(overlayNativeMisc(key, source), key).source;
-  sources[name] = overlayReadingRoom(source, key);
+  sources[name] = source;
 }
 function declaration(source, name) {
   let found;
@@ -41,16 +40,24 @@ const text = n => typeof n === 'string' ? n : (n?.children || []).map(text).join
 const all = n => [n, ...(n?.children || []).filter(x => typeof x === 'object').flatMap(all)];
 const instantiate = (name, names, deps) => Function('deps', `const {${Object.keys(deps).join(',')}}=deps; ${names.map(n => declaration(sources[name], n)).join('\n')} return ${names.at(-1)};`)(deps);
 
-test('screen overlays parse after native transforms and fail loudly on source drift', () => {
+// The Reading Room presentation is nyora-web's, behind platform.readingRoom; the desktop turns it on.
+const readingRoom = { readingRoom: true, mutate: op => op() };
+test('shared screens parse after native transforms and the desktop turns on the Reading Room', async () => {
   for (const source of Object.values(sources)) parse(source, {ecmaVersion:'latest',sourceType:'module'});
-  assert.throws(() => overlayReadingRoom('missing', 'screens/settings.js'), /drift/i);
-  assert.equal(overlayReadingRoom('untouched', 'screens/other.js'), 'untouched');
+  assert.match(await readFile(new URL('../frontend/platform.js', import.meta.url), 'utf8'), /^ {2}readingRoom: true,$/m);
+  assert.match(sources.explore, /title: platform\.readingRoom \? 'Sources' : 'Explore'/);
+  assert.match(sources.explore, /modal\(\{ title: platform\.readingRoom \? 'Source catalog' : 'Catalog'/);
+  assert.match(sources.settings, /btn\('Create backup',/);
+  assert.match(sources.settings, /btn\('Restore backup',/);
+  assert.doesNotMatch(sources.settings, /Community links/);
+  assert.match(sources.discover, /throw new Error\('Recommendations could not be loaded\.'\);/);
+  assert.doesNotMatch(sources.discover, /return EMPTY_FEED;/);
 });
 
 test('source search combines local name, language and pins while keeping the search node mounted', () => {
   const state = {filter:'',lang:'all',pinnedOnly:false,sourcesLoading:false,sourcesError:null};
   const entries = [{id:'a',name:'Sakura Reader',lang:'en',isPinned:true},{id:'b',name:'Sakura JP',lang:'ja'},{id:'c',name:'Other Reader',lang:'en'}];
-  const make = instantiate('explore', ['sourcesSection'], {state, el:node, btn, sectionHeader:(label,...children)=>node('header',null,label,...children), installedVisible:()=>entries,
+  const make = instantiate('explore', ['readingRoomSourcesSection'], {state, el:node, btn, sectionHeader:(label,...children)=>node('header',null,label,...children), installedVisible:()=>entries,
     filteredSources:()=>entries.filter(s => (state.lang==='all'||s.lang===state.lang) && s.name.toLowerCase().includes(state.filter.toLowerCase())),
     buildLangSelect:()=>({el:node('select'),langCount:2}), renderLanding(){}, openExtensions(){}, sourceTile:s=>node('article',{'data-id':s.id},s.name),
     emptyState:message=>node('p',null,message), spinner:()=>node('i'),errorBox:message=>node('p',null,message),loadSources(){}});
@@ -70,7 +77,7 @@ test('source search combines local name, language and pins while keeping the sea
 test('settings keep category routes, native builders and nested back navigation in the two-column shell', () => {
   const calls = [], builds=[];
   const SECTIONS = ['appearance','advanced','experimental'].map(id=>({id,name:id,sub:'description',icon:'icon',build:()=>{builds.push(id);return node('section',null,id);}}));
-  const render = instantiate('settings',['render'], {SECTIONS,EXP_CHILDREN:{translation:{name:'Translation',build:()=>node('section',null,'Translate')}},
+  const render = instantiate('settings',['renderReadingRoom','render'], {platform:readingRoom,SECTIONS,EXP_CHILDREN:{translation:{name:'Translation',build:()=>node('section',null,'Translate')}},
     el:node,sectionHeader:label=>node('header',null,label),navRow:(name,sub,icon,onClick)=>node('button',{onClick},name),
     iconBtn:(icon,onClick,label)=>btn(label,{onClick}),router:{navigate:(...args)=>calls.push(args)},store:{get:()=>({experimental:true})}});
   const view=node('main');render(view,{});
@@ -89,7 +96,7 @@ test('empty downloads offer library without queue controls, while load errors re
   let rows=[],error=null,painted;const routes=[];
   const downloads={list:()=>rows,queuePaused:()=>false,warnings:()=>[],error:()=>error};
   const paint=instantiate('downloads',['paintControlledQueue'],{downloads,document:{createDocumentFragment:()=>node('fragment')},el:node,btn,
-    pendingQueueControls:new Set(),platform:{mutate:op=>op()},replaceDownloadQueue:(host,fragment)=>{painted=fragment;},
+    pendingQueueControls:new Set(),platform:readingRoom,replaceDownloadQueue:(host,fragment)=>{painted=fragment;},
     emptyState:message=>node('p',null,message),errorBox:message=>node('p',null,message),router:{navigate:route=>routes.push(route)},
     sectionHeader:(label,...children)=>node('header',null,label,...children),downloadRow:(view,job)=>node('article',null,job.id),ACTIVE:new Set(['RUNNING','QUEUED'])});
   paint({},{});
@@ -111,7 +118,7 @@ test('discovery distinguishes explicit offline from other failures and retains u
 
 test('offline storage actions follow confirmed jobs, and empty-state polling restores action focus', () => {
   let rows=[];
-  const make=instantiate('downloads',['buildStorageStrip'],{el:node,btn,icon:()=>node('i'),fmtBytes:()=> '0 B',
+  const make=instantiate('downloads',['buildStorageStrip'],{platform:readingRoom,el:node,btn,icon:()=>node('i'),fmtBytes:()=> '0 B',
     downloads:{counts:()=>({completed:0,totalBytes:0}),list:()=>rows}});
   const storage=make();assert.equal(storage.node.hidden,true);
   rows=[{status:'QUEUED'}];storage.refresh();assert.equal(storage.node.hidden,false);

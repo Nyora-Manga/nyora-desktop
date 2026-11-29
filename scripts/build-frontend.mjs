@@ -57,7 +57,6 @@ async function buildLockedFrontend() {
     const { overlayNativeStore, overlayNativeSettings, overlayNativeMisc } = await import(pathToFileURL(resolve(stagedScripts, 'native-service-overlay.mjs')).href + `?build=${Date.now()}`);
     const { awaitNativeMutations } = await import(pathToFileURL(resolve(stagedScripts, 'native-mutation-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlayLibraryTools, overlayReadingRoomCards } = await import(pathToFileURL(resolve(stagedScripts, 'library-tools-overlay.mjs')).href + `?build=${Date.now()}`);
-    const { overlayReadingRoom } = await import(pathToFileURL(resolve(stagedScripts, 'reading-room-overlay.mjs')).href + `?build=${Date.now()}`);
     for (const [file, transform] of [['app.js', overlayApp], ['screens/settings.js', overlaySettings], ['screens/welcome.js', overlayWelcome], ['index.html', overlayHtml]]) {
       const path = resolve(stagedWeb, file);
       await writeFile(path, transform(await readFile(path, 'utf8')));
@@ -78,7 +77,6 @@ async function buildLockedFrontend() {
           let source = overlayNativeMisc(key, await readFile(path, 'utf8'));
           if (key === 'screens/library.js') source = overlayLibraryTools(source);
           let transformed = awaitNativeMutations(source, key).source;
-          transformed = overlayReadingRoom(transformed, key);
           if (key === 'core/ui.js') transformed = overlayReadingRoomCards(transformed);
           await writeFile(path, transformed);
         }

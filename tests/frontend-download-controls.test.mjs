@@ -55,10 +55,9 @@ test('the shipped downloads screen keeps queue controls, held rows and focus ide
   const {webRoot}=await import('../scripts/build-frontend.mjs');
   const {overlayNativeMisc}=await import('../scripts/native-service-overlay.mjs');
   const {awaitNativeMutations}=await import('../scripts/native-mutation-overlay.mjs');
-  const {overlayReadingRoom}=await import('../scripts/reading-room-overlay.mjs');
   const key='screens/downloads.js';
   const shared=await readFile(`${webRoot}/web/${key}`,'utf8');
-  const source=overlayReadingRoom(awaitNativeMutations(overlayNativeMisc(key,shared),key).source,key);
+  const source=awaitNativeMutations(overlayNativeMisc(key,shared),key).source;
   assert.match(source,/import \{ platform \} from '\.\.\/core\/platform\.js';/);
   assert.match(source,/if \(typeof downloads\.queuePaused === 'function'\) \{ paintControlledQueue\(view, host\); return; \}/);
   const start=source.indexOf('function paintControlledQueue(view, host) {'),end=source.indexOf('\nfunction downloadRow(view, job) {',start);

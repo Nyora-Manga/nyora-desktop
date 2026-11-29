@@ -22,7 +22,6 @@ export function overlayNativeStore(source) {
   return `import { nativeServices } from 'nyora-native-services';\n` + source;
 }
 export function overlayNativeSettings(source) {
-  source = replaceOnce(source, "  section.append(settingRow('Show titles under covers', null,", "  section.append(settingRow('Community links', 'Show Discord and website links in the header.',\n    switchToggle(prefs.hideCommunityLinks !== true, (v) => store.set({ hideCommunityLinks: !v }))));\n  section.append(settingRow('Show titles under covers', null,", 'community links preference');
   source = between(source, 'function buildAbout() {', '// ── Tracking', 'function buildAbout() { return buildNativeAbout(); }');
   source = between(source, 'function buildDownloads() {', 'function buildReader() {', `function buildDownloads() {
     const section=el('section',{class:'settings-section'},el('h2',null,'Downloads'),el('p',{class:'hint'},'Chapters are saved offline on this device. Export a finished chapter from Downloads to choose where to save its CBZ or ZIP file.'));
@@ -80,8 +79,8 @@ export function overlayNativeSettings(source) {
   }`);
   source = between(source, 'function buildBackupData() {', 'function buildSync() {', `function buildBackupData() {
     const status = el('p', { role: 'status' }, nativeBackup.available ? 'Portable native backup uses .nyorabk files. Import previews the contents and merges after confirmation in the native dialog.' : 'Native portable backup is unavailable in this runtime.');
-    const exportButton = btn('Export native backup', { onClick: () => run(() => nativeBackup.export()) });
-    const importButton = btn('Import and merge native backup', { onClick: () => run(() => nativeBackup.import()) });
+    const exportButton = btn('Create backup', { onClick: () => run(() => nativeBackup.export()) });
+    const importButton = btn('Restore backup', { onClick: () => run(() => nativeBackup.import()) });
     const replaceButton = btn('Replace library from backup', { variant:'ghost', onClick: () => run(() => nativeBackup.import('replace')) });
     const reloadButton = btn('Reload native data', { onClick: () => run(async () => { await nativeBackup.reload(); return { status: 'reloaded' }; }) });
     function update() { exportButton.disabled = importButton.disabled = replaceButton.disabled = !nativeBackup.available || !nativeBackup.cacheStatus().writeAvailable; }
