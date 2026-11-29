@@ -82,7 +82,9 @@ async function fakeHelper(t, durable) {
     "if(req.url.startsWith('/library/categories/create')){rows=[{id:1,title:'Runtime validation'}];fs.writeFileSync(data,JSON.stringify(rows));res.end(JSON.stringify({id:1}));return;}",
     "if(req.url==='/library/categories'){res.end(JSON.stringify({categories:rows}));return;}",
     "res.statusCode=404;res.end('{}');});",
-    "server.listen(0,'127.0.0.1',()=>fs.writeFileSync(portFile,String(server.address().port)));",
+    // Publish the port atomically, as the real helper does (persistAtomically): a reader must
+    // never observe the file created but still empty.
+    "server.listen(0,'127.0.0.1',()=>{fs.writeFileSync(portFile+'.tmp',String(server.address().port));fs.renameSync(portFile+'.tmp',portFile);});",
   ].join('\n');
   await writeFile(join(root, 'jre', 'bin', 'java'), code, { mode: 0o700 });
   return { root, logs };

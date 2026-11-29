@@ -19,7 +19,8 @@ const server = http.createServer((request, response) => {
  if (request.url === '/health') response.end(JSON.stringify({status:'ok',isolated:true,protocol:process.env.TEST_MODE === 'wrong-protocol'?'wrong':'nyora-desktop-helper/1',revision:'synthetic-1'}));
  else response.end(JSON.stringify({private:true}));
 });
-server.listen(0, '127.0.0.1', () => fs.writeFileSync(portFile, String(server.address().port)));
+// Publish the port atomically, as the real helper does.
+server.listen(0, '127.0.0.1', () => { fs.writeFileSync(portFile + '.tmp', String(server.address().port)); fs.renameSync(portFile + '.tmp', portFile); });
 `;
 
 async function fixture(t, mode) {

@@ -21,7 +21,7 @@ const fixtureSource = [
   " if(req.url==='/health')res.end(JSON.stringify({status:'ok',isolated:true,protocol:'nyora-desktop-helper/1',revision:'synthetic-abort'}));",
   " else res.end(JSON.stringify({ok:true}));",
   "});",
-  "server.listen(0,'127.0.0.1',()=>setTimeout(()=>fs.writeFileSync(portFile,String(server.address().port)),Number(process.env.TEST_READY_DELAY)||0));",
+  "server.listen(0,'127.0.0.1',()=>setTimeout(()=>(fs.writeFileSync(portFile+'.tmp',String(server.address().port)),fs.renameSync(portFile+'.tmp',portFile)),Number(process.env.TEST_READY_DELAY)||0));",
 ].join('\n');
 
 async function bounded(promise, label, ms = 2000) {
