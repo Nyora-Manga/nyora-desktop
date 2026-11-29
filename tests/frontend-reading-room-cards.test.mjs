@@ -2,17 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'acorn';
-import { overlayReadingRoomCards } from '../scripts/library-tools-overlay.mjs';
+import './frontend-shared-modules.mjs';
 import { overlayNativeMisc } from '../scripts/native-service-overlay.mjs';
 import { awaitNativeMutations } from '../scripts/native-mutation-overlay.mjs';
 
 const original = await readFile(new URL('../vendor/web/web/core/ui.js', import.meta.url), 'utf8');
 const native = awaitNativeMutations(overlayNativeMisc('core/ui.js', original), 'core/ui.js').source;
-const source = overlayReadingRoomCards(native);
+// The shared card with the desktop's platform hooks (Reading Room on).
+const source = native;
+const { platform: desktopPlatform } = await import('../frontend/platform.js');
 const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
 const card = tree.body.find(node => node.type === 'ExportNamedDeclaration' && node.declaration?.id?.name === 'card').declaration;
 
-function fixture({ save = async () => {}, favourite = true } = {}) {
+function fixture({ save = async () => {}, favourite = true, platform = desktopPlatform } = {}) {
   const calls = [], messages = [];
   const el = (tag, props = {}, ...children) => {
     const node = { tag, props, children, events: {}, classList: { add() {} },
@@ -32,7 +34,7 @@ function fixture({ save = async () => {}, favourite = true } = {}) {
     return node;
   };
   let contextActions, menu;
-  const deps = { el, store: { cacheManga() {} }, library: { isFavourite: () => favourite, toggleFavourite: save }, toast: message => messages.push(message), applyImage() {},
+  const deps = { platform, el, store: { cacheManga() {} }, library: { isFavourite: () => favourite, toggleFavourite: save }, toast: message => messages.push(message), applyImage() {},
     desktopMutation: action => action(), navigator: { clipboard: { writeText: text => calls.push(['copy', text]) } },
     attachContextMenu: (node, actions) => { contextActions = actions; }, contextMenu: (items, x, y) => { menu = { items, x, y }; },
   };
@@ -79,6 +81,12 @@ test('overflow favourite action retains acknowledgement before success and repor
   assert.deepEqual(failed.messages, ['Could not update favourites']);
 });
 
-test('checked cover transform rejects shared markup drift', () => {
-  assert.throws(() => overlayReadingRoomCards(native.replace("{ class: 'card', role: 'button', tabindex: '0' }", "{ class: 'changed' }")), /drift/i);
+test('the desktop turns Reading Room cards on; without it the shared card keeps its button role', () => {
+  assert.equal(desktopPlatform.readingRoom, true);
+  const plain = fixture({ platform: { readingRoom: false } });
+  assert.equal(plain.node.props.role, 'button');
+  assert.equal(plain.node.querySelector('.card-open'), null);
+  assert.equal(plain.node.querySelector('.card-overflow'), null);
+  plain.node.events.click();
+  assert.deepEqual(plain.calls, [['open', 'one']]);
 });

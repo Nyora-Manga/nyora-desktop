@@ -2,29 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'acorn';
-import * as tools from '../frontend/library-tools.js';
-import * as presentation from '../frontend/library-presentation.js';
+import './frontend-shared-modules.mjs';
 import { overlayNativeMisc } from '../scripts/native-service-overlay.mjs';
 
-let transform = source => source;
-try { ({ overlayLibraryTools: transform } = await import('../scripts/library-tools-overlay.mjs')); }
-catch (error) { if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error; }
+// The shared Library screen with the desktop's platform hooks, as the desktop bundle resolves it.
+const tools = await import('../vendor/web/web/core/library-tools.js');
+const { platform: desktopPlatform } = await import('../frontend/platform.js');
 const original = await readFile(new URL('../vendor/web/web/screens/library.js', import.meta.url), 'utf8');
-const source = transform(overlayNativeMisc('screens/library.js', original));
+const source = overlayNativeMisc('screens/library.js', original);
 const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
 const render = tree.body.find(node => node.type === 'ExportNamedDeclaration' && node.declaration?.id?.name === 'render').declaration;
 const sorts = tree.body.find(node => node.type === 'VariableDeclaration' && node.declarations[0].id.name === 'SORTS').declarations[0].init;
 
-function fixture(rows = [
+function fixture(rows, platform = desktopPlatform) { return libraryFixture(rows, platform); }
+function libraryFixture(rows = [
   {id:'a',title:'Blue Garden',url:'/blue',source:{name:'data:ALPHA'}},
   {id:'b',title:'Blue Garden',url:'/blue',source:{name:'data:beta'}},
   {id:'c',title:'Amber Road',url:'/amber',source:{name:'data:ALPHA'}},
-]) {
+], platform = desktopPlatform) {
   const node = (tag, props = {}, ...children) => ({ tag, props: props || {}, children: children.flat(), style:{}, textContent:'', value:props?.value || '', isConnected:true,
     append(...items){this.children.push(...items);}, appendChild(item){if(item.tag==='fragment')this.children.push(...item.children);else this.children.push(item);return item;}, replaceChildren(...items){this.children=items;},
   });
   const view = node('main'), chips=[], segments=[], observers=[];
-  const deps = { ...tools, ...presentation, el:node, btn:(label,props)=>node('button',props,label), chip:(label,props)=>{const pill=node('button',props,label);chips.push(pill);return pill;},
+  const deps = { ...tools, platform, el:node, btn:(label,props)=>node('button',props,label), chip:(label,props)=>{const pill=node('button',props,label);chips.push(pill);return pill;},
     card:manga=>node('card',{manga}), toast:()=>{}, skeletonCard:()=>node('skeleton'), icon:()=>node('icon'), emptyState:message=>node('empty',{},message),errorBox:message=>node('error',{},message),
     promptDialog:()=>{},confirmDialog:()=>{},modal:()=>{},attachContextMenu:()=>{},segmented:(options,value,onChange)=>{const segment=node('segmented',{options,value,onChange});segments.push(segment);return segment;},
     library:{onChange:()=>()=>{},favourites:()=>({entries:rows}),categories:()=>({categories:[{id:7,title:'Selected',mangaCount:1}]}),categoryManga:()=>({entries:[rows[1]]}),history:()=>({entries:[{sourceId:'data:ALPHA',mangaUrl:'/blue',updatedAt:2}]})},
@@ -57,8 +57,12 @@ test('Library renders only the first card chunk and still grows the filtered gri
   f.observers[0].callback([{isIntersecting:true}]);assert.equal(f.titles().length,48);
   f.observers[0].callback([{isIntersecting:true}]);assert.equal(f.titles().length,60);
 });
-test('checked Library transform rejects a changed filtering boundary instead of silently shipping partial controls', () => {
-  assert.throws(()=>transform(original.replace('entries = sortEntries(favEntries(), state.sort);','entries = favEntries();')),/drift/i);
+test('the desktop turns the library tools on; without them the shared Library keeps its plain sort', () => {
+  assert.equal(typeof desktopPlatform.libraryTools?.snapshot, 'function');
+  const plain = fixture(undefined, { libraryTools: null });
+  assert.equal(plain.find('Search your library'), undefined);
+  assert.equal(plain.find('Library filters'), undefined);
+  assert.deepEqual(plain.segments[1].props.options.map(option => option.value), ['recent', 'title']);
 });
 
 test('empty Library hides inapplicable controls and exposes both ways to begin', () => {
