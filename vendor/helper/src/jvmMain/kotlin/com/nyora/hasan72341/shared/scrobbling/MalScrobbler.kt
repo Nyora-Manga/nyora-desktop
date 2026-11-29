@@ -1,6 +1,9 @@
 package com.nyora.hasan72341.shared.scrobbling
 
+import com.nyora.hasan72341.shared.sync.NyoraTrackingStatus
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,12 +26,14 @@ class MalScrobbler(
 	}
 
 	init {
-		statuses[ScrobblingStatus.PLANNED] = "plan_to_read"
-		statuses[ScrobblingStatus.READING] = "reading"
-		statuses[ScrobblingStatus.RE_READING] = "reading"
-		statuses[ScrobblingStatus.COMPLETED] = "completed"
-		statuses[ScrobblingStatus.ON_HOLD] = "on_hold"
-		statuses[ScrobblingStatus.DROPPED] = "dropped"
+		for (status in ScrobblingStatus.entries) statuses[status] = NyoraTrackingStatus.valueOf(status.name).mal
+	}
+
+	// MAL has no re-reading status: it is "reading" plus is_rereading. Reading the plain status back
+	// through the shared map would pick READING or RE_READING by hash order.
+	private fun malStatus(listStatus: JsonObject): ScrobblingStatus? {
+		val rereading = listStatus["is_rereading"]?.jsonPrimitive?.booleanOrNull == true
+		return NyoraTrackingStatus.fromMal(listStatus.str("status"), rereading)?.let { ScrobblingStatus.valueOf(it.name) }
 	}
 
 	// MAL PKCE "plain" challenge == verifier.
@@ -138,6 +143,7 @@ class MalScrobbler(
 		val body = okhttp3.FormBody.Builder().apply {
 			if (chapter != null) add("num_chapters_read", chapter.toString())
 			remoteStatus(status)?.let { add("status", it) }
+			if (status != null) add("is_rereading", NyoraTrackingStatus.valueOf(status.name).malRereading.toString())
 			if (rating != null) add("score", (rating * 10f).toInt().coerceIn(0, 10).toString())
 			if (comment != null) add("comments", comment)
 		}.build()
@@ -149,7 +155,7 @@ class MalScrobbler(
 			service = service,
 			rateId = remoteId,
 			remoteId = remoteId,
-			status = statusFromRemote(listStatus.str("status")),
+			status = malStatus(listStatus),
 			chapter = listStatus.int("num_chapters_read") ?: 0,
 			rating = ((listStatus.float("score") ?: 0f) / 10f).coerceIn(0f, 1f),
 			comment = listStatus.str("comments"),
@@ -164,7 +170,7 @@ class MalScrobbler(
 		service = service,
 		rateId = remoteId,
 		remoteId = remoteId,
-		status = statusFromRemote(listStatus.str("status")),
+		status = malStatus(listStatus),
 		chapter = listStatus.int("num_chapters_read") ?: 0,
 		rating = ((listStatus.float("score") ?: 0f) / 10f).coerceIn(0f, 1f),
 		comment = listStatus.str("comments"),

@@ -1,5 +1,6 @@
 package com.nyora.hasan72341.shared.scrobbling
 
+import com.nyora.hasan72341.shared.sync.NyoraTrackingStatus
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -24,12 +25,7 @@ class AniListScrobbler(
 	}
 
 	init {
-		statuses[ScrobblingStatus.PLANNED] = "PLANNING"
-		statuses[ScrobblingStatus.READING] = "CURRENT"
-		statuses[ScrobblingStatus.RE_READING] = "REPEATING"
-		statuses[ScrobblingStatus.COMPLETED] = "COMPLETED"
-		statuses[ScrobblingStatus.ON_HOLD] = "PAUSED"
-		statuses[ScrobblingStatus.DROPPED] = "DROPPED"
+		for (status in ScrobblingStatus.entries) statuses[status] = NyoraTrackingStatus.valueOf(status.name).anilist
 	}
 
 	override val defaultRedirectUri: String = REDIRECT_URI

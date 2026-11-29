@@ -973,7 +973,7 @@ class NyoraSync(
         val rows: List<T>,
     )
 
-    @Serializable private data class SbManga(
+    @Serializable internal data class SbManga(
         val user_id: String = "", val id: String, val title: String,
         val alt_titles: String = "[]", val url: String = "", val public_url: String = "",
         val rating: Double = -1.0, val is_nsfw: Boolean = false,
@@ -984,14 +984,14 @@ class NyoraSync(
         val updated_at: String? = null,
     )
 
-    @Serializable private data class SbFavourite(
+    @Serializable internal data class SbFavourite(
         val user_id: String = "", val manga_id: String,
         val sort_key: Int = 0,
         val updated_at: String? = null,
         val deleted_at: String? = null,
     )
 
-    @Serializable private data class SbHistory(
+    @Serializable internal data class SbHistory(
         val user_id: String = "", val manga_id: String,
         val source_id: String = "", val chapter_id: String = "",
         val chapter_title: String = "", val page: Int = 0,
@@ -1000,7 +1000,7 @@ class NyoraSync(
         val deleted_at: String? = null,
     )
 
-    @Serializable private data class SbBookmark(
+    @Serializable internal data class SbBookmark(
         val user_id: String = "", val id: String = "", val manga_id: String,
         val chapter_id: String = "", val chapter_title: String = "",
         val page: Int = 0, val scroll: Double = 0.0, val note: String = "",
@@ -1010,27 +1010,27 @@ class NyoraSync(
         val deleted_at: String? = null,
     )
 
-    @Serializable private data class SbCategory(
+    @Serializable internal data class SbCategory(
         val user_id: String = "", val id: String, val title: String,
         val sort_key: Int = 0,
         val updated_at: String? = null,
         val deleted_at: String? = null,
     )
 
-    @Serializable private data class SbMangaCategory(
+    @Serializable internal data class SbMangaCategory(
         val user_id: String = "", val manga_id: String, val category_id: String,
         val updated_at: String? = null,
         val deleted_at: String? = null,
     )
 
-    @Serializable private data class SbUpdate(
+    @Serializable internal data class SbUpdate(
         val user_id: String = "", val manga_id: String, val source_id: String = "",
         val last_chapter_count: Int = 0, val new_chapters_count: Int = 0,
         val latest_chapter_title: String = "", val last_synced_at: String? = null,
         val updated_at: String? = null,
     )
 
-    @Serializable private data class SbSourcePref(
+    @Serializable internal data class SbSourcePref(
         val user_id: String = "",
         val source_id: String,
         val is_pinned: Boolean,
@@ -1038,7 +1038,7 @@ class NyoraSync(
         val updated_at: String? = null,
     )
 
-    @Serializable private data class SbTracking(
+    @Serializable internal data class SbTracking(
         val user_id: String = "",
         val tracker_id: String,
         val manga_id: String,
@@ -1059,7 +1059,7 @@ class NyoraSync(
         val deleted_at: String? = null,
     )
 
-    @Serializable private data class SbMangaPrefs(
+    @Serializable internal data class SbMangaPrefs(
         val user_id: String = "",
         val manga_id: String,
         val reader_mode: String = "",
