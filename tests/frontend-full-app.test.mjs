@@ -5,8 +5,7 @@ import {parse} from 'acorn';
 import {createNativeDownloads} from '../frontend/native-downloads.js';
 import {createLocalReader,getLocalReader} from '../frontend/native-local-reader.js';
 import * as localReader from '../frontend/native-local-reader.js';
-import {overlayNativeMisc,overlayNativeSettings} from '../scripts/native-service-overlay.mjs';
-import {overlaySettings} from '../scripts/frontend-overlay.mjs';
+import {overlayNativeMisc} from '../scripts/native-service-overlay.mjs';
 import {awaitNativeMutations} from '../scripts/native-mutation-overlay.mjs';
 import {webRoot} from '../scripts/build-frontend.mjs';
 const source=path=>readFile(`${webRoot}/web/${path}`,'utf8');
@@ -58,7 +57,7 @@ test('full desktop overlays restore downloads, durable read marks/search and saf
   }
 });
 test('consumer settings offer native download controls, cloud account and website sessions without prototype dead ends',async()=>{
-  const result=awaitNativeMutations(overlayNativeSettings(overlaySettings(await source('screens/settings.js'))),'screens/settings.js').source;
+  const result=await readFile(new URL('../frontend/native-settings-sections.js',import.meta.url),'utf8');
   parse(result,{ecmaVersion:'latest',sourceType:'module'});assert(!/desktop prototype|Prototype data|Downloads unavailable|Tracking unavailable/.test(result));
   assert.match(result,/Merge and sync/);assert.match(result,/mountRuntimePanel/);assert.match(result,/downloads\.saveSettings/);
   assert(!/NYORA WEB 2\.0|reader for the browser/.test(result));

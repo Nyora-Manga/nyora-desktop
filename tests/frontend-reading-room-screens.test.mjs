@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'acorn';
-import { overlaySettings } from '../scripts/frontend-overlay.mjs';
-import { overlayNativeMisc, overlayNativeSettings } from '../scripts/native-service-overlay.mjs';
+import { overlayNativeMisc } from '../scripts/native-service-overlay.mjs';
 import { awaitNativeMutations } from '../scripts/native-mutation-overlay.mjs';
 import { webRoot } from '../scripts/build-frontend.mjs';
 import { chapterBranch } from '../vendor/web/web/core/chapter-branches.js';
@@ -12,7 +11,6 @@ const sources = {};
 for (const name of ['explore', 'settings', 'downloads', 'discover', 'details']) {
   const key = `screens/${name}.js`;
   let source = await readFile(`${webRoot}/web/${key}`, 'utf8');
-  if (name === 'settings') source = overlayNativeSettings(overlaySettings(source));
   source = awaitNativeMutations(overlayNativeMisc(key, source), key).source;
   sources[name] = source;
 }
@@ -47,9 +45,11 @@ test('shared screens parse after native transforms and the desktop turns on the 
   assert.match(await readFile(new URL('../frontend/platform.js', import.meta.url), 'utf8'), /^ {2}readingRoom: true,$/m);
   assert.match(sources.explore, /title: platform\.readingRoom \? 'Sources' : 'Explore'/);
   assert.match(sources.explore, /modal\(\{ title: platform\.readingRoom \? 'Source catalog' : 'Catalog'/);
-  assert.match(sources.settings, /btn\('Create backup',/);
-  assert.match(sources.settings, /btn\('Restore backup',/);
-  assert.doesNotMatch(sources.settings, /Community links/);
+  const nativeSections = await readFile(new URL('../frontend/native-settings-sections.js', import.meta.url), 'utf8');
+  parse(nativeSections, {ecmaVersion:'latest',sourceType:'module'});
+  assert.match(nativeSections, /btn\('Create backup',/);
+  assert.match(nativeSections, /btn\('Restore backup',/);
+  assert.doesNotMatch(nativeSections + sources.settings, /Community links/);
   assert.match(sources.discover, /throw new Error\('Recommendations could not be loaded\.'\);/);
   assert.doesNotMatch(sources.discover, /return EMPTY_FEED;/);
 });

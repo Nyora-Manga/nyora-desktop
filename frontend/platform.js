@@ -26,6 +26,17 @@ export const platform = {
     resume: (ui) => createLibraryResume({ services: globalThis.NYORA_SERVICES?.library, ...ui }),
     importComics: (ui) => importLibraryComics({ files: globalThis.NYORA_SERVICES?.files, ...ui }),
   },
+  appTitle: 'Nyora',
+  startRoute: 'library',
+  // The topbar carries the community links, with a control to hide them.
+  discordNav: false,
+  copy: {
+    preferencesSyncTip: 'Reading data stays on this device until you sign in and sync',
+    aiRefineInfo: 'Refine translated pages with OpenAI or Anthropic using the provider’s default endpoint. Custom endpoints are not supported in this desktop app. Leave the API key empty to disable refinement. The key is encrypted on this device and excluded from backups and Cloud Sync.',
+    aiEndpointInfo: 'Leave empty for the provider default, or enter any OpenAI-compatible/Anthropic API base (https://, or http://localhost for a local server).',
+  },
+  // frontend/translation/overlay.js letters translations inside the detected bubble interiors.
+  translationBubbleLayout: true,
 };
 
 export default platform;

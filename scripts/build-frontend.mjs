@@ -53,19 +53,18 @@ async function buildLockedFrontend() {
     await assertBuildInputsStable(desktopRoot, manifest);
     // Execute the captured transformations and bundle the captured overlay;
     // neither path can pick up live edits after its provenance was recorded.
-    const { overlayApp, overlaySettings, overlayWelcome, overlayHtml, replaceOnce } = await import(pathToFileURL(resolve(stagedScripts, 'frontend-overlay.mjs')).href + `?build=${Date.now()}`);
-    const { overlayNativeStore, overlayNativeSettings, overlayNativeMisc } = await import(pathToFileURL(resolve(stagedScripts, 'native-service-overlay.mjs')).href + `?build=${Date.now()}`);
+    const { overlayNativeStore, overlayNativeMisc } = await import(pathToFileURL(resolve(stagedScripts, 'native-service-overlay.mjs')).href + `?build=${Date.now()}`);
     const { awaitNativeMutations } = await import(pathToFileURL(resolve(stagedScripts, 'native-mutation-overlay.mjs')).href + `?build=${Date.now()}`);
-    for (const [file, transform] of [['app.js', overlayApp], ['screens/settings.js', overlaySettings], ['screens/welcome.js', overlayWelcome], ['index.html', overlayHtml]]) {
-      const path = resolve(stagedWeb, file);
-      await writeFile(path, transform(await readFile(path, 'utf8')));
-    }
+    // The desktop shell page: native boot entry and styles, community links with a dismiss
+    // control, and none of the web's PWA, migration or SEO markup.
+    await cp(resolve(stagedOverlay, 'index.html'), resolve(stagedWeb, 'index.html'));
     const storePath = resolve(stagedWeb, 'core/store.js');
     await writeFile(storePath, overlayNativeStore(await readFile(storePath, 'utf8')));
-    const settingsPath = resolve(stagedWeb, 'screens/settings.js');
-    await writeFile(settingsPath, overlayNativeSettings(await readFile(settingsPath, 'utf8')));
     await writeFile(resolve(stagedWeb, 'screens/local.js'), `export {meta,render,default} from 'nyora-native-local';\n`);
     await writeFile(resolve(stagedWeb, 'core/migrations.js'), 'export async function runMigrations() {}\n');
+    // The desktop installs and updates itself, and has no browser sign-in welcome.
+    await writeFile(resolve(stagedWeb, 'core/pwa.js'), 'export function setupInstallPrompt() {}\nexport function registerServiceWorker() {}\n');
+    await writeFile(resolve(stagedWeb, 'screens/welcome.js'), 'export function shouldShowWelcome() { return false; }\nexport function showWelcome(onDone) { if (onDone) onDone(); }\nexport default { shouldShowWelcome, showWelcome };\n');
     await writeFile(resolve(stagedWeb, 'core/changelog.js'), "export const APP_VERSION='0.1.0'; export function shouldShowChangelog(){return false;} export function showChangelog(){} export function markChangelogSeen(){}\n");
     const overlayModules = async (dir, rel = '') => {
       for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -80,23 +79,6 @@ async function buildLockedFrontend() {
       }
     };
     await overlayModules(stagedWeb);
-    const sharedStyles = resolve(stagedWeb, 'styles.css');
-    await writeFile(sharedStyles, replaceOnce(await readFile(sharedStyles, 'utf8'),
-      ':focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }',
-      ':focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }',
-      'preserve control shape on focus'));
-    // Desktop-only typography, captured alongside the other build inputs.
-    for (const file of ['overlay.js', 'bubble-layout.js']) {
-      await cp(resolve(stagedOverlay, 'translation', file), resolve(stagedWeb, 'core/translate', file));
-    }
-    const translationWorker = resolve(stagedWeb, 'core/translate/tl-worker.js');
-    const workerSource = replaceOnce(await readFile(translationWorker, 'utf8'),
-      "  post({ type: 'page-result', id, blocks });",
-      "  post({ type: 'page-result', id, blocks: addBubbleLayouts(sctx, blocks, W, H, rects) });",
-      'translation bubble layout');
-    await writeFile(translationWorker, "import { addBubbleLayouts } from './bubble-layout.js';\n" + workerSource);
-    const htmlPath = resolve(stagedWeb, 'index.html');
-    await writeFile(htmlPath, (await readFile(htmlPath, 'utf8')).replace('<script src="/boot/theme.js"></script>', ''));
     await writeFile(resolve(stagedWeb, 'core/sync.js'), `export * from 'nyora-native-sync'; export {default} from 'nyora-native-sync';\n`);
     await writeFile(resolve(stagedWeb, 'core/auto-sync.js'), 'export function initAutoSync() {}\n');
     await rm(resolve(stagedWeb, 'sw.js'));
@@ -132,9 +114,15 @@ async function buildLockedFrontend() {
         builder.onResolve({ filter: /^nyora-shared-ui$/ }, () => ({ path: resolve(stagedWeb, 'core/ui.js') }));
         builder.onResolve({ filter: /^nyora-shared-store$/ }, () => ({ path: resolve(stagedWeb, 'core/store.js') }));
         builder.onResolve({ filter: /^nyora-shared-source-filter-state$/ }, () => ({ path: resolve(stagedWeb, 'core/source-filter-state.js') }));
+        builder.onResolve({ filter: /^nyora-shared-settings-ui$/ }, () => ({ path: resolve(stagedWeb, 'screens/settings-ui.js') }));
         const replacements = { 'platform.js': 'platform.js', 'library.js': 'native-library.js', 'api.js': 'native-api.js', 'source-preferences.js': 'native-source-preferences.js', 'source-identity.js': 'native-source-identity.js', 'downloads.js': 'native-downloads.js', 'tracking.js': 'native-tracking.js', 'local-reader.js':'native-local-reader.js' };
         builder.onResolve({ filter: /(platform|library|api|source-preferences|source-identity|downloads|tracking|local-reader)\.js$/ }, (args) => {
           for (const [shared, native] of Object.entries(replacements)) if (resolve(dirname(args.importer), args.path) === resolve(stagedWeb, 'core', shared)) return { path: resolve(stagedOverlay, native) };
+        });
+        // Whole shared modules the desktop supplies itself.
+        const moduleReplacements = { 'screens/settings-sections.js': 'native-settings-sections.js', 'core/translate/overlay.js': 'translation/overlay.js' };
+        builder.onResolve({ filter: /(settings-sections|overlay)\.js$/ }, (args) => {
+          for (const [shared, native] of Object.entries(moduleReplacements)) if (resolve(dirname(args.importer), args.path) === resolve(stagedWeb, shared)) return { path: resolve(stagedOverlay, native) };
         });
         builder.onResolve({ filter: /^\.\/shared-app\.js$/ }, () => ({ path: resolve(stagedWeb, 'app.js') }));
         builder.onResolve({ filter: /vendor\/md-elevated-card\.js$/ }, () => ({ path: require.resolve('@material/web/labs/card/elevated-card.js') }));

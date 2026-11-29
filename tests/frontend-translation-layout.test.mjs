@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addBubbleLayouts } from '../frontend/translation/bubble-layout.js';
+import { addBubbleLayouts } from '../vendor/web/web/core/translate/bubble-layout.js';
 
 // Hand-drawn, closed white bubble with a narrow vertical text column.
 function page({open=false, gap=false, colored=false, decoration=false}={}) {
