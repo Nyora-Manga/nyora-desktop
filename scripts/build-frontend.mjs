@@ -51,9 +51,9 @@ async function buildLockedFrontend() {
     await cp(resolve(desktopRoot, 'scripts'), stagedScripts, { recursive: true });
     const manifest = await createFrontendManifest(desktopRoot, webRoot, { sourceRoot: stagedWeb, overlayRoot: stagedOverlay, scriptsRoot: stagedScripts });
     await assertBuildInputsStable(desktopRoot, manifest);
-    // Execute the captured transformations and bundle the captured overlay;
-    // neither path can pick up live edits after its provenance was recorded.
-    const { awaitNativeMutations } = await import(pathToFileURL(resolve(stagedScripts, 'native-mutation-overlay.mjs')).href + `?build=${Date.now()}`);
+    // Bundle the captured shared source and overlay; neither can pick up live edits after its
+    // provenance was recorded. The shared source is used as captured: the desktop only swaps
+    // whole modules, below and in the esbuild resolver.
     // The desktop shell page: native boot entry and styles, community links with a dismiss
     // control, and none of the web's PWA, migration or SEO markup.
     await cp(resolve(stagedOverlay, 'index.html'), resolve(stagedWeb, 'index.html'));
@@ -64,17 +64,6 @@ async function buildLockedFrontend() {
     await writeFile(resolve(stagedWeb, 'core/pwa.js'), 'export function setupInstallPrompt() {}\nexport function registerServiceWorker() {}\nexport function scheduleStoragePersistence() {}\n');
     await writeFile(resolve(stagedWeb, 'screens/welcome.js'), 'export function shouldShowWelcome() { return false; }\nexport function showWelcome(onDone) { if (onDone) onDone(); }\nexport default { shouldShowWelcome, showWelcome };\n');
     await writeFile(resolve(stagedWeb, 'core/changelog.js'), "export const APP_VERSION='0.1.0'; export function shouldShowChangelog(){return false;} export function showChangelog(){} export function markChangelogSeen(){}\n");
-    const overlayModules = async (dir, rel = '') => {
-      for (const entry of await readdir(dir, { withFileTypes: true })) {
-        const key = rel ? `${rel}/${entry.name}` : entry.name;
-        const path = resolve(dir, entry.name);
-        if (entry.isDirectory()) { if (key !== 'vendor') await overlayModules(path, key); }
-        else if (entry.name.endsWith('.js') && (key.startsWith('screens/') || key === 'core/ui.js' || key === 'app.js')) {
-          await writeFile(path, awaitNativeMutations(await readFile(path, 'utf8'), key).source);
-        }
-      }
-    };
-    await overlayModules(stagedWeb);
     await writeFile(resolve(stagedWeb, 'core/sync.js'), `export * from 'nyora-native-sync'; export {default} from 'nyora-native-sync';\n`);
     await writeFile(resolve(stagedWeb, 'core/auto-sync.js'), 'export function initAutoSync() {}\n');
     await rm(resolve(stagedWeb, 'sw.js'));

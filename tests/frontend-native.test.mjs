@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { createNativeServices } from '../frontend/native-services.js';
 import { createNativeLibrary } from '../frontend/native-library.js';
 import { nativeImageUrl, nativeMangaImages, nativeDiscoveryResponse } from '../frontend/native-api.js';
-import { awaitNativeMutations } from '../scripts/native-mutation-overlay.mjs';
 import { packageTarget, verifyHelperTarget } from '../scripts/package-target.mjs';
+import { webRoot } from '../scripts/build-frontend.mjs';
+import { parse } from 'acorn';
 import { requireSourceId, sourceId } from '../frontend/native-source-identity.js';
 import { createNativeBackup } from '../frontend/native-backup.js';
 
@@ -250,18 +251,50 @@ test('main-issued HTTP media retains exact cap, source, Referer and reader cache
   assert.equal(nativeImageUrl('https://s4.anilist.co/public.png'), 'https://s4.anilist.co/public.png');
 });
 
-test('checked mutation overlay awaits persistence before success UI and exposes rejection', async () => {
-  const transformed = awaitNativeMutations('export function action(){const result=library.toggleFavourite(manga); success(result.favourited);}', 'fixture');
-  assert.equal(transformed.count, 1);
-  let resolveWrite, rejectWrite, success = [];
-  const pending = new Promise((resolve, reject) => { resolveWrite = resolve; rejectWrite = reject; });
-  const body = transformed.source.replace(/^import .*\n/, '').replace('export ', '');
-  const action = Function('library', 'manga', 'success', 'desktopMutation', `${body};return action;`)({ toggleFavourite: () => pending }, manga, (value) => success.push(value), (operation) => operation());
-  const task = action(); assert.deepEqual(success, []); resolveWrite({ favourited: true }); await task; assert.deepEqual(success, [true]);
-  const rejected = awaitNativeMutations('export const action=()=>{store.set({readerMode:"paged"}); success();};', 'fixture').source.replace(/^import .*\n/, '').replace('export ', '');
-  const failure = Function('store', 'success', 'desktopMutation', `${rejected};return action;`)({ set: async () => { throw new Error('durable rejection'); } }, () => success.push(false), (operation) => operation());
-  await assert.rejects(failure(), /durable rejection/); assert.deepEqual(success, [true]);
-  assert.throws(() => awaitNativeMutations('library.clearAll();', 'drift'), /outside an awaited UI function/);
+// Every durable write in the shared screens must be awaited, and the ones that can fail on
+// the native side must go through platform.mutate, so success UI never runs before the write
+// committed and a failure reaches the desktop's service-error banner.
+const LIBRARY_WRITES = new Set(['toggleFavourite','removeFavourite','recordHistory','removeHistory','clearHistory','clearAll','addBookmark','removeBookmark','createCategory','renameCategory','deleteCategory','addToCategory','removeFromCategory','saveMangaPrefs','clearMangaPrefs','markUpdatesSeen','refreshUpdates','saveReadMarks']);
+const OBJECT_WRITES = { store: ['set'], downloads: ['saveSettings','enqueue','cancel','cancelAll','retry','remove','clearCompleted','clearAll'], tracking: ['link','unlink','setEnabled','disconnect','scrobbleAll'], ctx: ['setRead','markPreviousRead'] };
+const LOCAL_WRITES = { 'screens/reader.js': ['savePrefs'], 'screens/details.js': ['saveOverrides','setRead','markPreviousRead'], 'screens/search.js': ['pushRecent','clearRecent','setLangPref'] };
+function unawaitedWrites(source, label) {
+  const found = [];
+  const awaited = (ancestors) => {
+    const [call, grand, parent] = ancestors.slice(-3);
+    if (parent?.type === 'AwaitExpression') return true;
+    // platform.mutate(() => write()) under an await
+    return parent?.type === 'ArrowFunctionExpression' && grand?.type === 'CallExpression' && grand.callee.type === 'MemberExpression' && grand.callee.object.name === 'platform' && grand.callee.property.name === 'mutate' && call?.type === 'AwaitExpression';
+  };
+  const visit = (node, ancestors = []) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'CallExpression') {
+      const { callee } = node;
+      const local = callee.type === 'Identifier' && LOCAL_WRITES[label]?.includes(callee.name);
+      const member = callee.type === 'MemberExpression' && !callee.computed && (callee.object.name === 'library' ? LIBRARY_WRITES.has(callee.property.name) : OBJECT_WRITES[callee.object.name]?.includes(callee.property.name));
+      if (local && ancestors.at(-1)?.type !== 'AwaitExpression') found.push(`${label}:${source.slice(0, node.start).split('\n').length} ${callee.name}`);
+      if (member && !awaited(ancestors)) found.push(`${label}:${source.slice(0, node.start).split('\n').length} ${callee.object.name}.${callee.property.name}`);
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (['start', 'end', 'loc'].includes(key)) continue;
+      if (Array.isArray(value)) { for (const child of value) if (child?.type) visit(child, [...ancestors, node]); }
+      else if (value?.type) visit(value, [...ancestors, node]);
+    }
+  };
+  visit(parse(source, { ecmaVersion: 'latest', sourceType: 'module' }));
+  return found;
+}
+
+test('shared screens await every durable write and route native-failable ones through platform.mutate', async () => {
+  const { readdir } = await import('node:fs/promises');
+  // Whole modules the desktop replaces are not part of its bundle.
+  const replaced = new Set(['screens/settings-sections.js', 'screens/welcome.js', 'screens/local.js']);
+  const files = ['app.js', 'core/ui.js', ...(await readdir(`${webRoot}/web/screens`, { recursive: true })).filter((file) => file.endsWith('.js')).map((file) => `screens/${file}`)].filter((file) => !replaced.has(file));
+  const missing = [];
+  for (const file of files) missing.push(...unawaitedWrites(await readFile(`${webRoot}/web/${file}`, 'utf8'), file));
+  assert.deepEqual(missing, []);
+  assert.deepEqual(unawaitedWrites('export function action(){const result=library.toggleFavourite(manga); success(result.favourited);}', 'fixture'), ['fixture:1 library.toggleFavourite']);
+  assert.deepEqual(unawaitedWrites('export async function action(){platform.mutate(() => store.set({}));}', 'fixture'), ['fixture:1 store.set']);
+  assert.deepEqual(unawaitedWrites('export async function action(){await platform.mutate(() => store.set({})); await downloads.remove(id);}', 'fixture'), []);
 });
 
 test('packaging refuses multi-architecture or mismatched staged helper/JRE', () => {

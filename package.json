@@ -46,7 +46,7 @@
   },
   "main": "electron/main.cjs",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.15.0"
   },
   "build": {
     "appId": "app.nyora.desktop.preview",

@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'acorn';
 import './frontend-shared-modules.mjs';
-import { awaitNativeMutations } from '../scripts/native-mutation-overlay.mjs';
 
 const original = await readFile(new URL('../vendor/web/web/core/ui.js', import.meta.url), 'utf8');
-const native = awaitNativeMutations(original, 'core/ui.js').source;
+const native = original;
 // The shared card with the desktop's platform hooks (Reading Room on).
 const source = native;
 const { platform: desktopPlatform } = await import('../frontend/platform.js');
@@ -34,7 +33,7 @@ function fixture({ save = async () => {}, favourite = true, platform = desktopPl
   };
   let contextActions, menu;
   const deps = { platform, el, store: { cacheManga() {} }, library: { isFavourite: () => favourite, toggleFavourite: save }, toast: message => messages.push(message), applyImage() {},
-    desktopMutation: action => action(), navigator: { clipboard: { writeText: text => calls.push(['copy', text]) } },
+    navigator: { clipboard: { writeText: text => calls.push(['copy', text]) } },
     attachContextMenu: (node, actions) => { contextActions = actions; }, contextMenu: (items, x, y) => { menu = { items, x, y }; },
   };
   const create = Function('deps', `const {${Object.keys(deps).join(',')}} = deps; ${source.slice(card.start, card.end)}; return card;`)(deps);

@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'acorn';
-import { awaitNativeMutations } from '../scripts/native-mutation-overlay.mjs';
 import { webRoot } from '../scripts/build-frontend.mjs';
 import { chapterBranch } from '../vendor/web/web/core/chapter-branches.js';
 
@@ -10,7 +9,7 @@ const sources = {};
 for (const name of ['explore', 'settings', 'downloads', 'discover', 'details']) {
   const key = `screens/${name}.js`;
   let source = await readFile(`${webRoot}/web/${key}`, 'utf8');
-  source = awaitNativeMutations(source, key).source;
+  source = source;
   sources[name] = source;
 }
 function declaration(source, name) {
@@ -168,5 +167,5 @@ test('chapter search composes with unread and downloaded filters while retaining
   state2.filter='all';render();assert.equal(matches()[0].props.chapter,third);
   state2.query='';state2.asc=true;render();assert.deepEqual(matches().map(n=>n.props.chapter),[first,second,third,fourth]);
   assert.match(sources.details, /'aria-label':\s*'Search chapters'/);
-  assert.match(sources.details,/await desktopMutation\(\(\) => downloads.enqueue/);
+  assert.match(sources.details,/await platform\.mutate\(\(\) => downloads\.enqueue/);
 });

@@ -6,7 +6,6 @@ import {parse} from 'acorn';
 import {createNativeDownloads} from '../frontend/native-downloads.js';
 import {createLocalReader,getLocalReader} from '../frontend/native-local-reader.js';
 import * as localReader from '../frontend/native-local-reader.js';
-import {awaitNativeMutations} from '../scripts/native-mutation-overlay.mjs';
 import {webRoot} from '../scripts/build-frontend.mjs';
 const source=path=>readFile(`${webRoot}/web/${path}`,'utf8');
 // The desktop's device storage module, bound to a stand-in for the frozen native services.
@@ -35,16 +34,16 @@ test('incognito and oversized queries do not persist recent searches or interrup
   assert.equal(device.writeLocal('nyora.explore.last','data:X'),undefined);assert.equal(device.readLocal('nyora.explore.last'),'data:X');assert.equal(writes.length,3,'other keys stay in the session');
 });
 test('reader preference rejection propagates to Done action rather than claiming the uncommitted colour save finished',async()=>{
-  const result=awaitNativeMutations(await source('screens/reader.js'),'screens/reader.js').source;
+  const result=await source('screens/reader.js');
   const a=result.indexOf('  async function savePrefs()'),b=result.indexOf('  // Chapter pages cache',a);assert(a>0&&b>a);
-  const save=Function('library','desktopMutation',`const st={manga:{id:'exact-native-id'},grade:{brightness:0,contrast:1,saturation:1,invert:0.5,palette:''}},local=null; const mode='PAGED',fit='WIDTH',prefetch=true,webtoonWidth=70,autoLevel=2,translateTo='en',translateFrom='auto'; ${result.slice(a,b)} return savePrefs;`)({saveMangaPrefs:async()=>{throw new Error('Device write failed');}},fn=>fn());
+  const save=Function('library','platform',`const st={manga:{id:'exact-native-id'},grade:{brightness:0,contrast:1,saturation:1,invert:0.5,palette:''}},local=null; const mode='PAGED',fit='WIDTH',prefetch=true,webtoonWidth=70,autoLevel=2,translateTo='en',translateFrom='auto'; ${result.slice(a,b)} return savePrefs;`)({saveMangaPrefs:async()=>{throw new Error('Device write failed');}},{mutate:fn=>fn()});
   await assert.rejects(save(),/Device write failed/);
 });
 test('local reader preferences are acknowledged durably before changing confirmed state, and failure retains prior adjustments',async()=>{
-  const result=awaitNativeMutations(await source('screens/reader.js'),'screens/reader.js').source;
+  const result=await source('screens/reader.js');
   const a=result.indexOf('  async function savePrefs()'),b=result.indexOf('  // Chapter pages cache',a);assert(a>0&&b>a);
   const previous={invert:0.25},local={state:{prefs:previous},savePreferences:async()=>{throw new Error('Offline preferences could not be saved');}};
-  const save=Function('local','desktopMutation','platform',`const st={manga:{id:'local:00000000-0000-4000-8000-000000000001'},grade:{brightness:0,contrast:1,saturation:1,invert:0.5,palette:''}}; const mode='PAGED',fit='WIDTH',prefetch=true,webtoonWidth=70,autoLevel=2,translateTo='en',translateFrom='auto'; ${result.slice(a,b)} return savePrefs;`)(local,fn=>fn(),{mutate:fn=>fn()});
+  const save=Function('local','platform',`const st={manga:{id:'local:00000000-0000-4000-8000-000000000001'},grade:{brightness:0,contrast:1,saturation:1,invert:0.5,palette:''}}; const mode='PAGED',fit='WIDTH',prefetch=true,webtoonWidth=70,autoLevel=2,translateTo='en',translateFrom='auto'; ${result.slice(a,b)} return savePrefs;`)(local,{mutate:fn=>fn()});
   await assert.rejects(save(),/Offline preferences could not be saved/);assert.equal(local.state.prefs,previous);
   let release;local.savePreferences=prefs=>new Promise(resolve=>{assert.equal(prefs.invert,0.5);release=resolve;});
   const pending=save();assert.equal(local.state.prefs,previous);release();await pending;assert.equal(local.state.prefs.invert,0.5);
@@ -59,7 +58,7 @@ test('download cache exposes only confirmed durable jobs, survives failed mutati
 });
 test('full desktop overlays restore downloads, durable read marks/search and safe offline reader without browser storage',async()=>{
   for(const file of ['screens/details.js','screens/downloads.js','screens/search.js']){
-    const result=awaitNativeMutations(await source(file),file).source;parse(result,{ecmaVersion:'latest',sourceType:'module'});
+    const result=await source(file);parse(result,{ecmaVersion:'latest',sourceType:'module'});
     assert(!/unavailable in this desktop preview|Downloads unavailable|localStorage/.test(result),file);
     if(file==='screens/details.js'){assert.match(result,/library\.readMarks\(mangaId\)/);assert.match(result,/await .*saveReadMarks/);}
     if(file==='screens/downloads.js')assert.match(result,/await downloads\.open\(job.id\)/);
