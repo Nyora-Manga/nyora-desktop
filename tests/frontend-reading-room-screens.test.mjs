@@ -7,6 +7,7 @@ import { overlayNativeMisc, overlayNativeSettings } from '../scripts/native-serv
 import { awaitNativeMutations } from '../scripts/native-mutation-overlay.mjs';
 import { overlayReadingRoom } from '../scripts/reading-room-overlay.mjs';
 import { webRoot } from '../scripts/build-frontend.mjs';
+import { chapterBranch } from '../vendor/web/web/core/chapter-branches.js';
 
 const sources = {};
 for (const name of ['explore', 'settings', 'downloads', 'discover', 'details']) {
@@ -143,9 +144,10 @@ test('chapter search composes with unread and downloaded filters while retaining
   const second={url:'opaque:two',title:'A New Beginning',number:2};
   const third={url:'opaque:three',title:'Homecoming',number:12};
   const fourth={url:'opaque:four',title:'A New Beginning',number:22};
-  const readingOrder=[fourth,third,second,first],state2={filter:'all',sortKey:'number',asc:false,query:'beginning'};
+  const readingOrder=[fourth,third,second,first],state2={filter:'all',sortKey:'number',asc:false,branch:null,query:'beginning'};
+  const inBranch=c=>state2.branch===null || chapterBranch(c)===state2.branch;
   const listHost=node('ul'),countEl=node('span'),ctx={sid:'exact-source'};
-  const deps={state2,readingOrder,ascByNumber:[first,second,third,fourth],listHost,countEl,ctx,sid:'exact-source',
+  const deps={state2,inBranch,readingOrder,ascByNumber:[first,second,third,fourth],listHost,countEl,ctx,sid:'exact-source',
     derivedRead:()=>()=>false,isRead:c=>c===first,unreadCount:()=>3,
     downloads:{statusOf:(sid,url)=>{assert.equal(sid,'exact-source');return {status:url===second.url?'COMPLETED':'QUEUED'};}},
     fmt:{chapterTitle:(c,index)=>c.title || `Chapter ${c.number ?? index+1}`},

@@ -43,20 +43,20 @@ export function overlayReadingRoom(source, key) {
   }
   if (key === 'screens/details.js') {
     source = replaceOnce(source,
-      "  const state2 = { filter: 'all', sortKey: 'number', asc: false };",
-      "  const state2 = { filter: 'all', sortKey: 'number', asc: false, query: '' };", 'chapter search state');
+      "  const state2 = { filter: 'all', sortKey: 'number', asc: false, branch: null };",
+      "  const state2 = { filter: 'all', sortKey: 'number', asc: false, branch: null, query: '' };", 'chapter search state');
     source = replaceOnce(source,
-      "    const unread = unreadCount();",
+      "    const visible = readingOrder.filter(inBranch);",
       `    const query = state2.query.trim().toLocaleLowerCase();
     if (query) list = list.filter(chapter => {
       const originalIndex = readingOrder.length - 1 - readingOrder.indexOf(chapter);
       return fmt.chapterTitle(chapter, originalIndex).toLocaleLowerCase().includes(query)
         || String(chapter.number ?? '').toLocaleLowerCase().includes(query);
     });
-    const unread = unreadCount();`, 'chapter title and number filtering');
+    const visible = readingOrder.filter(inBranch);`, 'chapter title and number filtering');
     source = replaceOnce(source,
-      '    countEl.textContent = `'+ '${readingOrder.length} chapters · ${unread} unread`;',
-      '    countEl.textContent = query ? `'+ '${list.length} matching · ${readingOrder.length} chapters` : `${readingOrder.length} chapters · ${unread} unread`;', 'chapter matched count');
+      '    countEl.textContent = `'+ '${visible.length} chapters · ${unread} unread`;',
+      '    countEl.textContent = query ? `'+ '${list.length} matching · ${readingOrder.length} chapters` : `${visible.length} chapters · ${unread} unread`;', 'chapter matched count');
     source = replaceOnce(source,
       "emptyState(state2.filter === 'unread' ? 'All caught up.' : 'Nothing here.')",
       "emptyState(query ? 'No chapters match this search and filter.' : state2.filter === 'unread' ? 'All caught up.' : 'Nothing here.')", 'chapter search empty state');

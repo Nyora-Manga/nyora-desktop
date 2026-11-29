@@ -9,6 +9,8 @@ export const platform = {
   mutate: desktopMutation,
   // The filter & sort panel, with presets kept in the desktop's UI preferences.
   openSourceFilters: openFilterPanel,
+  readerVerticalPages: true,
+  chapterBranchPicker: true,
 };
 
 export default platform;
