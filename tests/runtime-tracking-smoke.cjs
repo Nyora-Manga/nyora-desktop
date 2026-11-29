@@ -27,7 +27,7 @@ app.whenReady().then(async () => {
     assert.equal(init.headers.Authorization, `Bearer ${syntheticToken}`); authenticated++;
     const { query, variables } = JSON.parse(init.body);
     const data = query.includes('Viewer') ? { Viewer: { id: viewer, name: 'Disposable native fixture' } }
-      : { Media: { id: variables.mediaId, mediaListEntry: { status: 'CURRENT', progress: 7, score: 50 } } };
+      : { Media: { id: variables.id, mediaListEntry: { status: 'CURRENT', progress: 7, score: 50 } } };
     return new Response(JSON.stringify({ data }), { headers: { 'content-type': 'application/json' } });
   };
   const directory = path.join(profile, 'device/tracking');

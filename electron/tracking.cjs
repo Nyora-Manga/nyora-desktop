@@ -2,11 +2,9 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
-const ENDPOINT = 'https://graphql.anilist.co';
+const { ANILIST, anilistBody } = require('./tracker-contract.cjs');
 const STATUSES = Object.freeze({ reading: 'CURRENT', planning: 'PLANNING', completed: 'COMPLETED', paused: 'PAUSED', dropped: 'DROPPED', rereading: 'REPEATING' });
 const fields = Object.freeze({ capabilities: [], connect: ['slug', 'token'], disconnect: ['slug'], setEnabled: ['slug', 'enabled'], link: ['slug', 'mangaId', 'mediaId'], unlink: ['slug', 'mangaId'], search: ['slug', 'title'], getState: ['slug', 'mediaId'], setState: ['slug', 'mediaId', 'status', 'progress', 'score'], scrobble: ['mangaId', 'chapter'] });
-const QUERY_STATE = 'query NyoraTrackerState($mediaId:Int!){Media(id:$mediaId,type:MANGA){id mediaListEntry{status progress score(format:POINT_100)}}}';
-const QUERY_SAVE = 'mutation NyoraTrackerSave($mediaId:Int!,$status:MediaListStatus,$progress:Int,$scoreRaw:Int){SaveMediaListEntry(mediaId:$mediaId,status:$status,progress:$progress,scoreRaw:$scoreRaw){id mediaId status progress score(format:POINT_100)}}';
 function failure(code, message) { return Object.assign(new Error(message), { code }); }
 function validId(value) { return Number.isInteger(value) && value > 0 && value <= 2147483647; }
 function text(value, max = 512) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\x00-\x1f]/.test(value); }
@@ -71,11 +69,11 @@ class TrackingBroker {
     try { const token = this.#encryption.decryptString(Buffer.from(this.#account.encryptedToken, 'base64')); if (!text(token, 8192)) throw new Error(); return token; }
     catch { throw failure('TRACKER_STORAGE_FAILED', 'The saved tracking credential could not be read'); }
   }
-  async #graphql(query, variables, token, persisted = false) {
+  async #graphql(operation, variables, token, persisted = false) {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15000);
     let result;
     try {
-      const response = await this.#fetch(ENDPOINT, { method: 'POST', redirect: 'error', credentials: 'omit', headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ query, variables }), signal: controller.signal });
+      const response = await this.#fetch(ANILIST.GRAPHQL_URL, { method: 'POST', redirect: 'error', credentials: 'omit', headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(anilistBody(operation, variables)), signal: controller.signal });
       if (response.status === 401) throw failure('TRACKER_AUTH_REQUIRED', 'AniList needs a new access token');
       if (!response.ok) throw failure('TRACKER_REQUEST_FAILED', 'AniList could not complete this request');
       if (!/^application\/json\b/i.test(response.headers.get('content-type') || '')) throw new Error();
@@ -99,7 +97,7 @@ class TrackingBroker {
     } finally { clearTimeout(timer); }
   }
   async #state(mediaId) {
-    const data = await this.#graphql(QUERY_STATE, { mediaId }, this.#credential(), true), entry = data.Media?.mediaListEntry;
+    const data = await this.#graphql('media', { id: mediaId }, this.#credential(), true), entry = data.Media?.mediaListEntry;
     if (!entry) return null;
     const status = Object.keys(STATUSES).find(key => STATUSES[key] === entry.status);
     if (!status || !Number.isInteger(entry.progress) || entry.progress < 0 || entry.progress > 1000000 || !Number.isFinite(entry.score) || entry.score < 0 || entry.score > 100) throw failure('TRACKER_RESPONSE_INVALID', 'AniList returned an invalid reading state');
@@ -110,7 +108,7 @@ class TrackingBroker {
     if (patch.status !== undefined) variables.status = STATUSES[patch.status];
     if (patch.progress !== undefined) variables.progress = patch.progress;
     if (patch.score !== undefined) variables.scoreRaw = Math.round(patch.score * 100);
-    const data = await this.#graphql(QUERY_SAVE, variables, this.#credential(), true), entry = data.SaveMediaListEntry;
+    const data = await this.#graphql('saveEntry', variables, this.#credential(), true), entry = data.SaveMediaListEntry;
     if (!validId(entry?.id) || entry.mediaId !== mediaId || (patch.progress !== undefined && entry.progress !== patch.progress) || (patch.status !== undefined && entry.status !== variables.status) || (patch.score !== undefined && entry.score !== variables.scoreRaw)) throw failure('TRACKER_RESPONSE_INVALID', 'AniList did not acknowledge the requested change');
     return { ok: true };
   }
@@ -131,7 +129,7 @@ class TrackingBroker {
     await this.#load();
     if (method === 'capabilities') return this.#capabilities();
     if (method === 'connect') {
-      const data = await this.#graphql('query NyoraTrackerViewer{Viewer{id name}}', {}, params.token), user = data.Viewer;
+      const data = await this.#graphql('viewer', {}, params.token), user = data.Viewer;
       if (!validId(user?.id) || !text(user?.name, 256)) throw failure('TRACKER_RESPONSE_INVALID', 'AniList did not confirm your account');
       let encryptedToken; try { encryptedToken = this.#encryption.encryptString(params.token).toString('base64'); } catch { throw failure('TRACKER_STORAGE_FAILED', 'The tracking credential could not be saved'); }
       const previous = this.#account;
@@ -140,9 +138,9 @@ class TrackingBroker {
     }
     if (method === 'disconnect') { await this.#persist(null); this.#progress.clear(); return { ok: true }; }
     if (method === 'search') {
-      const data = await this.#graphql('query NyoraTrackerSearch($title:String!){Page(page:1,perPage:20){media(type:MANGA,sort:SEARCH_MATCH,search:$title){id title{userPreferred} coverImage{medium} siteUrl}}}', { title: params.title });
+      const data = await this.#graphql('search', { search: params.title, page: 1, perPage: 20, sort: ['SEARCH_MATCH'] });
       if (!Array.isArray(data.Page?.media)) throw failure('TRACKER_RESPONSE_INVALID', 'AniList returned invalid search results');
-      return { results: data.Page.media.slice(0, 20).filter(item => validId(item?.id) && text(item.title?.userPreferred, 512)).map(item => ({ id: item.id, title: item.title.userPreferred, ...(https(item.coverImage?.medium) ? { cover: https(item.coverImage.medium) } : {}), url: `https://anilist.co/manga/${item.id}` })) };
+      return { results: data.Page.media.slice(0, 20).filter(item => validId(item?.id) && text(item.title?.userPreferred, 512)).map(item => ({ id: item.id, title: item.title.userPreferred, ...(https(item.coverImage?.medium) ? { cover: https(item.coverImage.medium) } : {}), url: `${ANILIST.SITE_MANGA_URL}${item.id}` })) };
     }
     if (method === 'getState') return this.#state(params.mediaId);
     if (method === 'setState') { const result = await this.#set(params.mediaId, params); this.#progress.clear(); return result; }

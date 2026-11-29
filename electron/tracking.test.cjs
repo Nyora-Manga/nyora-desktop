@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { TrackingBroker } = require('./tracking.cjs');
+const { ANILIST } = require('./tracker-contract.cjs');
 const token = 'synthetic-token-never-use-with-real-provider';
 async function fixture(t, options = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'nyora-tracking-'));
@@ -65,7 +66,7 @@ test('search uses variables and returns bounded trusted metadata; state maps Ani
   const title = 'Fixture " } mutation { unsafe';
   f.responses.push({ data: { Page: { media: [{ id: 123, title: { userPreferred: 'Synthetic' }, coverImage: { medium: 'https://s4.anilist.co/file/fixture.png' }, siteUrl: 'https://anilist.co/manga/123' }] } } });
   assert.deepEqual(await f.broker.request('tracking.search', { slug: 'anilist', title }), { results: [{ id: 123, title: 'Synthetic', cover: 'https://s4.anilist.co/file/fixture.png', url: 'https://anilist.co/manga/123' }] });
-  assert.equal(f.calls.at(-1).body.variables.title, title); assert(!f.calls.at(-1).body.query.includes(title));
+  assert.equal(f.calls.at(-1).body.variables.search, title); assert(!f.calls.at(-1).body.query.includes(title));
   f.responses.push({ data: { Media: { id: 123, mediaListEntry: { status: 'REPEATING', progress: 8, score: 75 } } } });
   assert.deepEqual(await f.broker.request('tracking.getState', { slug: 'anilist', mediaId: 123 }), { linked: true, status: 'rereading', progress: 8, score: 0.75 });
 });
@@ -172,4 +173,22 @@ test('new links cannot publish a vault larger than the restart reader accepts', 
   await fs.writeFile(path.join(f.directory, 'tracking.json'), original);
   await assert.rejects(f.broker.request('tracking.link', { slug: 'anilist', mangaId: 'new-title-'.padEnd(1024, 'x'), mediaId: 123 }), { code: 'TRACKER_INPUT_INVALID' });
   assert.equal(await fs.readFile(path.join(f.directory, 'tracking.json'), 'utf8'), original);
+});
+
+test('every AniList call sends exactly the generated contract document and parses its recorded response', async t => {
+  const f = await fixture(t);
+  const op = ANILIST.OPERATIONS;
+  f.responses.push({ data: { Viewer: { id: 10, name: 'Fixture account', avatar: { medium: null }, mediaListOptions: { scoreFormat: 'POINT_10' } } } });
+  await f.connect();
+  assert.deepEqual(f.calls.at(-1).body, { query: op.viewer.document, variables: {} });
+  assert.equal(f.calls.at(-1).url, ANILIST.GRAPHQL_URL); assert.equal(f.calls.at(-1).method, 'POST');
+  f.responses.push({ data: { Page: { media: [{ id: 30013, title: { userPreferred: 'One Piece', native: null }, description: 'd', status: 'RELEASING', format: 'MANGA', coverImage: { medium: 'https://s4.anilist.co/file/c.jpg' }, siteUrl: 'https://anilist.co/manga/30013', mediaListEntry: null }] } } });
+  assert.deepEqual(await f.broker.request('tracking.search', { slug: 'anilist', title: 'One Piece' }), { results: [{ id: 30013, title: 'One Piece', cover: 'https://s4.anilist.co/file/c.jpg', url: 'https://anilist.co/manga/30013' }] });
+  assert.deepEqual(f.calls.at(-1).body, { query: op.search.document, variables: { search: 'One Piece', page: 1, perPage: 20, sort: ['SEARCH_MATCH'] } });
+  f.responses.push({ data: { Media: { id: 30013, title: { userPreferred: 'One Piece', native: null }, description: null, status: 'RELEASING', format: 'MANGA', chapters: null, volumes: null, coverImage: { medium: 'm', large: 'l' }, siteUrl: 'https://anilist.co/manga/30013', mediaListEntry: { id: 42, mediaId: 30013, status: 'PAUSED', score: 60, userScore: 6, progress: 3, progressVolumes: null, notes: null, startedAt: { year: null, month: null, day: null }, completedAt: { year: null, month: null, day: null } } } } });
+  assert.deepEqual(await f.broker.request('tracking.getState', { slug: 'anilist', mediaId: 30013 }), { linked: true, status: 'paused', progress: 3, score: 0.6 });
+  assert.deepEqual(f.calls.at(-1).body, { query: op.media.document, variables: { id: 30013 } });
+  f.responses.push({ data: { SaveMediaListEntry: { id: 42, mediaId: 30013, status: 'COMPLETED', score: 60, userScore: 6, progress: 3, progressVolumes: null, notes: null, startedAt: { year: null, month: null, day: null }, completedAt: { year: 2026, month: 1, day: 2 } } } });
+  assert.deepEqual(await f.broker.request('tracking.setState', { slug: 'anilist', mediaId: 30013, status: 'completed' }), { ok: true });
+  assert.deepEqual(f.calls.at(-1).body, { query: op.saveEntry.document, variables: { mediaId: 30013, status: 'COMPLETED' } }, 'unset fields are omitted, never sent as null');
 });
