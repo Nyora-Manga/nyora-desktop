@@ -1,12 +1,11 @@
 // vendor/web, vendor/helper/src and vendor/helper/data are exact `git archive` copies of the
 // commits recorded in vendor/provenance.json (written by `nyora-engine vendor-desktop`). This
-// recomputes each copy's git tree hash, so a hand edit to a vendored file fails here instead of
+// checks each copy's committed git tree hash and its working tree, so a hand edit to a vendored file fails here instead of
 // drifting away from its source repository. Change the source repository, push it, re-vendor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,18 +18,7 @@ function inGitCheckout() {
   catch { return false; }
 }
 
-// The tree hash git would record for `path` if the working tree were committed now, computed in a
-// throwaway index so the real index and working tree are never touched.
-function treeHash(path) {
-  const scratch = mkdtempSync(join(tmpdir(), 'nyora-provenance-'));
-  const env = { ...process.env, GIT_INDEX_FILE: join(scratch, 'index') };
-  try {
-    execFileSync('git', ['add', '-A', '--', path], { cwd: root, env, stdio: 'ignore' });
-    return execFileSync('git', ['write-tree', `--prefix=${path}/`], { cwd: root, env, encoding: 'utf8' }).trim();
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
-}
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 
 test('provenance pins every vendored copy to a full commit and tree', () => {
   assert.equal(provenance.schema, 2);
@@ -44,8 +32,11 @@ test('provenance pins every vendored copy to a full commit and tree', () => {
 for (const [key, path] of Object.entries(COPIES)) {
   test(`${path} is the exact copy of its pinned commit`, { skip: !inGitCheckout() && 'not a git checkout' }, () => {
     const { repository, commit, tree } = provenance[key];
-    assert.equal(treeHash(path), tree,
-      `${path} no longer matches ${repository}@${commit.slice(0, 7)}. Make the change in ${repository}, push it, `
-      + `then run \`nyora-engine vendor-desktop --${key} <ref>\` and commit vendor/ with vendor/provenance.json.`);
+    const fix = `Make the change in ${repository}, push it, then run \`nyora-engine vendor-desktop --${key} <ref>\` and commit vendor/ with vendor/provenance.json.`;
+    // The committed copy is what CI builds and what the recorded tree hash describes.
+    assert.equal(git('rev-parse', `HEAD:${path}`), tree, `${path} as committed no longer matches ${repository}@${commit.slice(0, 7)}. ${fix}`);
+    // git's own status, not a re-hash: a fresh index would record Windows checkouts (core.filemode=false)
+    // with every executable as 100644 and report drift that is not there.
+    assert.equal(git('status', '--porcelain', '--untracked-files=all', '--', path), '', `${path} has uncommitted edits. ${fix}`);
   });
 }
