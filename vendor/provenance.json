@@ -12,11 +12,11 @@
   },
   "helper": {
     "repository": "Nyora-Manga/nyora-shared-datadriven",
-    "commit": "969969113d052968475b1859c1b5f70ba30bf471",
+    "commit": "a57641e99a7d03677742bf2c0b80ff6d56dd4eb8",
     "paths": [
       "src"
     ],
-    "tree": "e5d17953a174aa9ff307b96ae40f0908ce3bb766"
+    "tree": "c1435180356c8459831c2b25502190d9c2c7f4c7"
   },
   "data": {
     "repository": "Nyora-Manga/nyora-data-driven",
