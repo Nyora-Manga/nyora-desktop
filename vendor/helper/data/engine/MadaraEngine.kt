@@ -10,6 +10,7 @@ import app.nyora.core.model.MangaTag
 import app.nyora.core.model.SortOrder
 import org.json.JSONObject
 import org.jsoup.Jsoup
+import kotlin.coroutines.cancellation.CancellationException
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.net.URLEncoder
@@ -148,20 +149,15 @@ class MadaraEngine(
 		return listPage(page, order, query, filter)
 	}
 
-	private suspend fun listPage(
+	/** ABSORB(getListPage withoutAjax): build the plain `?s=&post_type=wp-manga` browse URL.
+	 *  Reused as an automatic fallback when a site's admin-ajax load_more is dead (403/empty). */
+	private fun withoutAjaxUrl(
 		page: Int,
 		order: SortOrder,
 		query: String?,
 		filter: MangaListFilter,
-	): List<Manga> {
-		// ABSORB(getListPage): separate-search + path-based genre/catalog browse (ManyToon family).
-		extras.pathBrowse?.let { pb ->
-			val url = buildPathBrowseUrl(pb, page, order, query, filter)
-			return parseMangaList(fetchDoc(url), pb.container)
-		}
-		return if (cfg.withoutAjax) {
-			// ---- withoutAjax: plain GET ?s=&post_type=wp-manga pages -------------------------
-			val pages = page + 1
+	): String {
+		val pages = page + 1
 			val url = buildString {
 				append("https://").append(domain)
 				if (pages > 1) {
@@ -208,7 +204,46 @@ class MadaraEngine(
 					else -> {}
 				}
 			}
-			parseMangaList(fetchDoc(url))
+		return url
+	}
+
+	/** Archive-page fallback: `/{listUrl}?m_orderby={sort}` with `/page/{n}/` paging. Some Madara
+	 *  sites serve cards only on the taxonomy archive, not the `?s=` search endpoint. */
+	private fun archiveUrl(page: Int, order: SortOrder): String = buildString {
+		val wpPage = page + 1
+		append("https://").append(domain).append("/").append(cfg.listUrl.trim('/')).append("/")
+		if (wpPage > 1) append("page/").append(wpPage).append("/")
+		append("?m_orderby=")
+		when (order) {
+			SortOrder.POPULARITY -> append("views")
+			SortOrder.UPDATED -> append("latest")
+			SortOrder.NEWEST -> append("new-manga")
+			SortOrder.ALPHABETICAL -> append("alphabet")
+			SortOrder.RATING -> append("rating")
+			else -> append("latest")
+		}
+	}
+
+	private suspend fun listPage(
+		page: Int,
+		order: SortOrder,
+		query: String?,
+		filter: MangaListFilter,
+	): List<Manga> {
+		// ABSORB(getListPage): separate-search + path-based genre/catalog browse (ManyToon family).
+		extras.pathBrowse?.let { pb ->
+			val url = buildPathBrowseUrl(pb, page, order, query, filter)
+			return parseMangaList(fetchDoc(url), pb.container)
+		}
+		// The taxonomy archive cannot search, so it is only a fallback for unfiltered browsing.
+		val archive: (suspend () -> List<Manga>)? =
+			if (query.isNullOrEmpty()) ({ parseMangaList(fetchDoc(archiveUrl(page, order))) }) else null
+		return if (cfg.withoutAjax) {
+			// ---- withoutAjax: plain GET ?s=&post_type=wp-manga, then archive fallback --------
+			firstNonEmptyListing(
+				{ parseMangaList(fetchDoc(withoutAjaxUrl(page, order, query, filter))) },
+				archive,
+			)
 		} else {
 			// ---- AJAX: POST admin-ajax.php with the madara_load_more vars[...] template ------
 			val payload = createRequestTemplate()
@@ -305,8 +340,49 @@ class MadaraEngine(
 					if (it == ContentRating.ADULT) ADULT_SERIALIZED else ""
 			}
 
-			parseMangaList(fetchDoc("https://$domain/wp-admin/admin-ajax.php", method = "POST", form = payload))
+			firstNonEmptyListing(
+				{ parseMangaList(fetchDoc("https://$domain/wp-admin/admin-ajax.php", method = "POST", form = payload)) },
+				{ parseMangaList(fetchDoc(withoutAjaxUrl(page, order, query, filter))) },
+				archive,
+			)
 		}
+	}
+
+	/**
+	 * Try the listing routes in order (admin-ajax → `?s=` search → taxonomy archive) and return the
+	 * first non-empty page. A route that fails with a transport error is skipped, so a dead
+	 * admin-ajax endpoint (403, 404, 5xx) does not take the whole site down with it. Two things are
+	 * never retried: cancellation, and an anti-bot signal from the host (a Cloudflare / NetShield
+	 * challenge, the desktop relay's `verification_required`), because another route cannot clear
+	 * them and a retry only hides them from the host and its solver. When every route fails the
+	 * first error surfaces instead of a silent empty list, so hosts can tell "no results" from
+	 * "unreachable".
+	 */
+	private suspend fun firstNonEmptyListing(vararg routes: (suspend () -> List<Manga>)?): List<Manga> {
+		var firstFailure: Throwable? = null
+		var answered = false
+		for (route in routes) {
+			if (route == null) continue
+			// runCatching rather than an explicit catch-with-continue: GraalVM 22.1 (the iOS native
+			// image) rejects that bytecode shape in a suspend loop ("mismatch in rethrowException flag").
+			val attempt = runCatching { route() }
+			val failure = attempt.exceptionOrNull()
+			if (failure != null) {
+				if (failure is CancellationException || failure.isAntiBotSignal()) throw failure
+				if (firstFailure == null) firstFailure = failure
+				continue
+			}
+			answered = true
+			val page = attempt.getOrThrow()
+			if (page.isNotEmpty()) return page
+		}
+		if (!answered) firstFailure?.let { throw it }
+		return emptyList()
+	}
+
+	private fun Throwable.isAntiBotSignal(): Boolean = generateSequence(this) { it.cause }.any { t ->
+		val message = t.message.orEmpty().lowercase()
+		ANTI_BOT_SIGNALS.any { it in message }
 	}
 
 	/**
@@ -1056,6 +1132,9 @@ class MadaraEngine(
 	private fun localeFor(tag: String): Locale = Locale.forLanguageTag(tag)
 
 	private companion object {
+		/** Lower-cased fragments that mark a host's anti-bot error; see [firstNonEmptyListing]. */
+		private val ANTI_BOT_SIGNALS = listOf("verification_required", "challenge", "cloudflare", "netshield", "anti-bot", "antibot")
+
 		private const val KEY_DOMAIN = "domain"
 		private const val RATING_UNKNOWN = -1f
 

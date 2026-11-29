@@ -80,13 +80,25 @@ class DataDrivenExtensionService private constructor(
 
     override suspend fun getBrowseOptions(): SourceBrowseOptions {
         val options = engine.advancedFilterOptions
+        var tagsUnavailable = false
+        val tags = if ("Tags" in options) try {
+            engine.getAvailableTags().map { it.key to it.title }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Genre discovery uses the source network; static sort/status
+            // choices remain usable if that lookup fails.
+            tagsUnavailable = true
+            emptyList()
+        } else emptyList()
         return SourceBrowseOptions(
             filters = options.filterKeys { it != "Tags" && it != "Excluded tags" }
                 .map { (name, values) -> SourceFilterDescriptor(name, "text", values, name in engine.multiValueFilters) },
-            tags = if ("Tags" in options) engine.getAvailableTags().map { it.key to it.title } else emptyList(),
+            tags = tags,
             multipleTags = engine.capabilities.multipleTags,
             tagsExclusion = "Excluded tags" in options,
             searchWithFilters = engine.capabilities.searchWithFilters,
+            tagsUnavailable = tagsUnavailable,
         )
     }
 

@@ -7,11 +7,13 @@
   "helper": {
     "repository": "Nyora-Manga/nyora-shared-datadriven",
     "baseCommit": "7d8b42686992840c64c6360bdf6638f36bb78555",
-    "includesLocalDesktopChanges": true
+    "includesLocalDesktopChanges": false,
+    "includesUncommittedSharedChanges": true,
+    "syncedAt": "2026-11-29T09:44:02.235Z"
   },
   "data": {
     "repository": "Nyora-Manga/nyora-data-driven",
-    "baseCommit": "2e552bef48b19010814080db4f417b32877684ac",
-    "includesLocalDesktopChanges": true
+    "baseCommit": "6813cd6a5407a2f9eccb7fd6ee7a4ac6a0b72394",
+    "includesLocalDesktopChanges": false
   }
 }

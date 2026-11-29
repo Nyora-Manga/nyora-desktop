@@ -28,6 +28,41 @@ import kotlin.test.assertTrue
 
 class DataDrivenExtensionServiceTest {
 
+    /** Any catalogue row the gate lets through; the tests only need a real definition to wrap. */
+    private fun liveEntry() = requireNotNull(DataDrivenCatalog.load().firstOrNull()) { "the bundled catalogue has no live source" }
+
+    @Test
+    fun genreFailureKeepsStaticSortAndStatusOptionsAndCanBeRetried() = runBlocking {
+        val entry = liveEntry()
+        var unavailable = true
+        val engine = object : DataEngine by FilterRecordingEngine(entry.definition) {
+            override val advancedFilterOptions = mapOf("Sort" to listOf("ALPHABETICAL"), "State" to listOf("FINISHED"), "Tags" to emptyList())
+            override suspend fun getAvailableTags(): Set<EngineMangaTag> {
+                if (unavailable) throw IOException("Genre lookup failed")
+                return setOf(EngineMangaTag("Adventure", "123"))
+            }
+        }
+        val service = DataDrivenExtensionService(entry.source, entry, engine)
+        val partial = service.getBrowseOptions()
+        assertEquals(listOf("Sort", "State"), partial.filters.map { it.name })
+        assertTrue(partial.tags.isEmpty())
+        assertTrue(partial.tagsUnavailable)
+        unavailable = false
+        val recovered = service.getBrowseOptions()
+        assertEquals(listOf("123" to "Adventure"), recovered.tags)
+        assertEquals(false, recovered.tagsUnavailable)
+    }
+
+    @Test
+    fun browseOptionsDoNotSwallowCancellation(): Unit = runBlocking {
+        val entry = liveEntry()
+        val engine = object : DataEngine by FilterRecordingEngine(entry.definition) {
+            override val advancedFilterOptions = mapOf("Tags" to emptyList<String>())
+            override suspend fun getAvailableTags(): Set<EngineMangaTag> = throw CancellationException("Closed")
+        }
+        assertFailsWith<CancellationException> { DataDrivenExtensionService(entry.source, entry, engine).getBrowseOptions() }
+    }
+
     @Test
     fun adultSourceAndContentRatingArePreservedInTheSharedNsfwFlag() {
         val safe = DataDrivenCatalog.load().first { !it.source.isNsfw }.source

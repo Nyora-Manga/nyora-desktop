@@ -34,6 +34,35 @@ import kotlin.test.assertTrue
 class CatalogueEndpointTest {
 
     @Test
+    fun filteredSearchReportsSourceFailuresInsteadOfEmptyResults() {
+        DataDrivenCatalog.replace(catalogue("filter-failure", "source.example"))
+        val repository = MemoryRepository(Library(sources = DataDrivenCatalog.load().map { it.source }))
+        val extensions = Files.createTempDirectory("nyora-filter-failure")
+        val server = NyoraRestServer(
+            facade = NyoraFacade(repository, CommonMangaExtensionRuntime(jsFactory = { source ->
+                pageService(source, "Source connection failed")
+            })),
+            catalog = SourceCatalogClient(), installer = ExtensionInstaller(extensions),
+        )
+        try {
+            val base = server.start()
+            val client = HttpClient.newHttpClient()
+            fun request(query: String): HttpResponse<String> = client.send(
+                HttpRequest.newBuilder(URI("$base/sources/search?id=data%3Afilter-failure$query")).GET().build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+            val filters = java.net.URLEncoder.encode("""[{"name":"Sort","type":"text","value":"ALPHABETICAL"}]""", "UTF-8")
+            assertEquals(500, request("&f=$filters").statusCode())
+            assertEquals(500, request("&q=title&f=$filters").statusCode())
+            assertEquals(500, request("").statusCode())
+            assertEquals(200, request("&q=global-search").statusCode())
+        } finally {
+            server.stop()
+            extensions.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun isolatedRelayKeepsChallengeSourcesAndPreservesImageIdentityAndVerification() {
         val root = Files.createTempDirectory("nyora-isolated-relay-endpoint")
         val previousIsolated = System.getProperty("nyora.desktop.isolated")

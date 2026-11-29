@@ -1,0 +1,128 @@
+[
+  {
+    "id": "MANGAPLUSPARSER_EN",
+    "name": "MANGA Plus English",
+    "lang": "en",
+    "nsfw": false,
+    "contentType": "MANGA",
+    "engine": "mangaplus",
+    "domain": "mangaplus.shueisha.co.jp",
+    "config": {
+      "languageCode": "en"
+    },
+    "broken": true,
+    "brokenReason": "MangaPlus web API is protobuf-only now; ?format=json returns 403. Needs a protobuf decoder the data-driven engine model doesn't have."
+  },
+  {
+    "id": "MANGAPLUSPARSER_ES",
+    "name": "MANGA Plus Spanish",
+    "lang": "es",
+    "nsfw": false,
+    "contentType": "MANGA",
+    "engine": "mangaplus",
+    "domain": "mangaplus.shueisha.co.jp",
+    "config": {
+      "languageCode": "es"
+    },
+    "broken": true,
+    "brokenReason": "MangaPlus web API is protobuf-only now; ?format=json returns 403. Needs a protobuf decoder the data-driven engine model doesn't have."
+  },
+  {
+    "id": "MANGAPLUSPARSER_FR",
+    "name": "MANGA Plus French",
+    "lang": "fr",
+    "nsfw": false,
+    "contentType": "MANGA",
+    "engine": "mangaplus",
+    "domain": "mangaplus.shueisha.co.jp",
+    "config": {
+      "languageCode": "fr"
+    },
+    "broken": true,
+    "brokenReason": "MangaPlus web API is protobuf-only now; ?format=json returns 403. Needs a protobuf decoder the data-driven engine model doesn't have."
+  },
+  {
+    "id": "MANGAPLUSPARSER_ID",
+    "name": "MANGA Plus Indonesian",
+    "lang": "id",
+    "nsfw": false,
+    "contentType": "MANGA",
+    "engine": "mangaplus",
+    "domain": "mangaplus.shueisha.co.jp",
+    "config": {
+      "languageCode": "id"
+    },
+    "broken": true,
+    "brokenReason": "MangaPlus web API is protobuf-only now; ?format=json returns 403. Needs a protobuf decoder the data-driven engine model doesn't have."
+  },
+  {
+    "id": "MANGAPLUSPARSER_PTBR",
+    "name": "MANGA Plus Portuguese (Brazil)",
+    "lang": "pt",
+    "nsfw": false,
+    "contentType": "MANGA",
+    "engine": "mangaplus",
+    "domain": "mangaplus.shueisha.co.jp",
+    "config": {
+      "languageCode": "pt"
+    },
+    "broken": true,
+    "brokenReason": "MangaPlus web API is protobuf-only now; ?format=json returns 403. Needs a protobuf decoder the data-driven engine model doesn't have."
+  },
+  {
+    "id": "MANGAPLUSPARSER_RU",
+    "name": "MANGA Plus Russian",
+    "lang": "ru",
+    "nsfw": false,
+    "contentType": "MANGA",
+    "engine": "mangaplus",
+    "domain": "mangaplus.shueisha.co.jp",
+    "config": {
+      "languageCode": "ru"
+    },
+    "broken": true,
+    "brokenReason": "MangaPlus web API is protobuf-only now; ?format=json returns 403. Needs a protobuf decoder the data-driven engine model doesn't have."
+  },
+  {
+    "id": "MANGAPLUSPARSER_TH",
+    "name": "MANGA Plus Thai",
+    "lang": "th",
+    "nsfw": false,
+    "contentType": "MANGA",
+    "engine": "mangaplus",
+    "domain": "mangaplus.shueisha.co.jp",
+    "config": {
+      "languageCode": "th"
+    },
+    "broken": true,
+    "brokenReason": "MangaPlus web API is protobuf-only now; ?format=json returns 403. Needs a protobuf decoder the data-driven engine model doesn't have."
+  },
+  {
+    "id": "MANGAPLUSPARSER_VI",
+    "name": "MANGA Plus Vietnamese",
+    "lang": "vi",
+    "nsfw": false,
+    "contentType": "MANGA",
+    "engine": "mangaplus",
+    "domain": "mangaplus.shueisha.co.jp",
+    "config": {
+      "languageCode": "vi"
+    },
+    "broken": true,
+    "brokenReason": "MangaPlus web API is protobuf-only now; ?format=json returns 403. Needs a protobuf decoder the data-driven engine model doesn't have."
+  },
+  {
+    "id": "MANGAPLUSPARSER_DE",
+    "name": "MANGA Plus German",
+    "lang": "de",
+    "nsfw": false,
+    "contentType": "MANGA",
+    "engine": "mangaplus",
+    "domain": "mangaplus.shueisha.co.jp",
+    "config": {
+      "languageCode": "de"
+    },
+    "broken": true,
+    "brokenReason": "MangaPlus web API is protobuf-only now; ?format=json returns 403. Needs a protobuf decoder the data-driven engine model doesn't have."
+  }
+]

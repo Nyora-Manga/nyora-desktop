@@ -83,4 +83,5 @@ data class SourceBrowseOptions(
     val multipleTags: Boolean = false,
     val tagsExclusion: Boolean = false,
     val searchWithFilters: Boolean = false,
+    val tagsUnavailable: Boolean = false,
 )

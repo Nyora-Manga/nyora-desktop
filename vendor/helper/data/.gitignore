@@ -1,0 +1,12 @@
+# Gradle / Kotlin build output
+build/
+.gradle/
+.kotlin/
+*.class
+
+# OS / editor
+.DS_Store
+
+# Python catalogue tooling
+__pycache__/
+*.py[cod]

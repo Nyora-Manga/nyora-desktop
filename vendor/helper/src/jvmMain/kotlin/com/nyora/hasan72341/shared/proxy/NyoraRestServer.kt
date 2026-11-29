@@ -1250,10 +1250,11 @@ class NyoraRestServer(
         } catch (error: Exception) {
             // Global search fans out across hundreds of sources; a blocked/dead/
             // timing-out one should yield NO results (empty 200), not a 500 that
-            // floods the client console. Single-source browse still surfaces 500.
+            // floods the client console. Filtered browsing must surface failures,
+            // including sort-only requests sent through the search endpoint.
             if (networkConfig.usesDesktopRelay) {
                 respondError(exchange, 502, requestFailureMessage(error, "desktop_relay_request_failed sourceId=$id"))
-            } else if (mode == BrowseMode.SEARCH) {
+            } else if (mode == BrowseMode.SEARCH && filters.isEmpty() && !params["q"].isNullOrBlank()) {
                 respondJsonRaw(exchange, 200, json.encodeToString(BrowseResponse.serializer(), BrowseResponse(emptyList(), false)))
             } else {
                 respondError(exchange, 500, error.message ?: "Browse failed")
@@ -3264,6 +3265,7 @@ class NyoraRestServer(
             put("multipleTags", options.multipleTags)
             put("tagsExclusion", options.tagsExclusion)
             put("searchWithFilters", options.searchWithFilters)
+            put("tagsUnavailable", options.tagsUnavailable)
         })
     }
 
