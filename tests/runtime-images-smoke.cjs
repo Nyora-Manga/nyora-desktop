@@ -142,7 +142,7 @@ app.whenReady().then(async () => {
     } };
   relay = new SourceRelay({ catalogueLookup: lookup, sessionForSource: async source => { assert.equal(source, sourceId); return facade; } });
   const privateRelay = await relay.start();
-  helper = new ManagedHelper({ profileRoot: path.join(temporary, 'library'), javaPath: path.join(resources, 'jre/bin', process.platform === 'win32' ? 'java.exe' : 'java'),
+  helper = new ManagedHelper({ debugOutput: true, profileRoot: path.join(temporary, 'library'), javaPath: path.join(resources, 'jre/bin', process.platform === 'win32' ? 'java.exe' : 'java'),
     jarPath: path.join(resources, 'nyora-helper.jar'), relay: { url: `${privateRelay.baseUrl}/fetch`, token: privateRelay.token } });
   let services;
   const dist = path.join(temporary, 'dist'); fs.mkdirSync(dist); fs.writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>Nyora native image fixture</title><link rel=stylesheet href=/fixture.css><h1>Native image fixture</h1>');
@@ -188,5 +188,6 @@ app.whenReady().then(async () => {
   console.log(`Passed real ${process.arch} helper + production BrowserContextTransport HTTPS relay + signed local HTTP cover/details/reader decode/retry: ${images.length} images, ${mediaCalls.length} image requests.`);
 }).then(async () => { await cleanup(); app.exit(0); }).catch(async error => {
   fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ passed: false, nonce, resources: assembledResources, appVersion: appPackage.version, platform: process.platform, arch: process.arch, error: error.message }, null, 2));
+  console.error('Fixture requests seen', JSON.stringify(calls.map(call => `${call.host}${call.path}`)));
   console.error(error.message); await cleanup(); app.exit(1);
 });

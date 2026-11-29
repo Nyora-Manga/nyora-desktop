@@ -22,12 +22,12 @@ class ManagedHelper extends EventEmitter {
   #runDirectory;
   #relay;
 
-  constructor({ profileRoot, javaPath, jarPath, timeout = process.platform === 'win32' ? 60000 : 20000, launcher, relay }) {
+  constructor({ profileRoot, javaPath, jarPath, timeout = process.platform === 'win32' ? 60000 : 20000, launcher, relay, debugOutput = false }) {
     super();
     for (const [name, value] of Object.entries({ profileRoot, javaPath, jarPath })) {
       if (typeof value !== 'string' || !path.isAbsolute(value)) throw new Error(`${name} must be absolute`);
     }
-    this.options = { profileRoot, javaPath, jarPath, timeout };
+    this.options = { profileRoot, javaPath, jarPath, timeout, debugOutput: debugOutput === true };
     if (relay) {
       const url = new URL(relay.url);
       if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || url.pathname !== '/fetch'
@@ -89,9 +89,15 @@ class ManagedHelper extends EventEmitter {
     ], { cwd: root, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.#child = child;
     let launchError;
-    // Drain output without leaking source URLs, titles or secrets into logs.
-    child.stdout?.resume();
-    child.stderr?.resume();
+    // Drain output without leaking source URLs, titles or secrets into logs. Smoke fixtures opt in
+    // to seeing it (debugOutput) because their only source is a synthetic local server.
+    if (this.options.debugOutput) {
+      child.stdout?.pipe(process.stderr, { end: false });
+      child.stderr?.pipe(process.stderr, { end: false });
+    } else {
+      child.stdout?.resume();
+      child.stderr?.resume();
+    }
     child.once('error', (error) => { launchError = error; });
     child.once('exit', (code, signal) => {
       this.#base = undefined;

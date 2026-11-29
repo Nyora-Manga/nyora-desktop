@@ -110,6 +110,9 @@ function fixture(url, cookie = '') {
   if (target.hostname === 'cdn.atsu.moe' && /^\/static\/(posters|pages)\//.test(target.pathname)) return { body: png, contentType: 'image/png', delayed: target.pathname.endsWith('/cancel.png') };
   assert.equal(target.hostname, 'atsu.moe', 'Unexpected fixture origin');
   switch (target.pathname) {
+    // The engine's popular list moved from infinite/trending to home2/popular; serve both so the fixture
+    // matches whichever revision of the engine the bundled helper carries.
+    case '/api/home2/popular':
     case '/api/infinite/trending': return { body: { items: [{ id: 'fixture-series', title: 'Synthetic image fixture', image: '/static/posters/fixture.png' }] } };
     case '/api/manga/page':
       assert.equal(target.searchParams.get('id'), 'fixture-series');
@@ -154,7 +157,11 @@ app.whenReady().then(async () => {
       if (value.verification) headers['Set-Cookie'] = 'nyora_download_clearance=present; Max-Age=600; Path=/; Secure; HttpOnly; SameSite=None; Partitioned';
       const finish = () => { response.writeHead(200, headers); response.end(Buffer.isBuffer(value.body) ? value.body : JSON.stringify(value.body)); };
       if (value.delayed) setTimeout(finish, 500); else finish();
-    } catch { response.writeHead(500); response.end('Fixture request mismatch'); }
+    } catch (error) {
+      // Name the rejected request: the helper only reports the unparseable 500 body it gets back.
+      console.error('Fixture request mismatch', JSON.stringify({ method: request.method, url: `https://${request.headers.host}${request.url}`, reason: String(error?.message || error).slice(0, 300) }));
+      response.writeHead(500); response.end('Fixture request mismatch');
+    }
   });
   await listen(tlsServer);
   proxy = http.createServer((request, response) => { response.writeHead(403); response.end(); });
@@ -202,7 +209,7 @@ app.whenReady().then(async () => {
     } };
   relay = new SourceRelay({ catalogueLookup: lookup, sessionForSource: async source => { assert.equal(source, sourceId); return facade; } });
   const privateRelay = await relay.start();
-  helper = new ManagedHelper({ profileRoot: path.join(temporary, 'library'), javaPath: path.join(resources, 'jre/bin', process.platform === 'win32' ? 'java.exe' : 'java'),
+  helper = new ManagedHelper({ debugOutput: true, profileRoot: path.join(temporary, 'library'), javaPath: path.join(resources, 'jre/bin', process.platform === 'win32' ? 'java.exe' : 'java'),
     jarPath: path.join(resources, 'nyora-helper.jar'), relay: { url: `${privateRelay.baseUrl}/fetch`, token: privateRelay.token } });
   let services;
   const dist = path.join(temporary, 'dist'); fs.mkdirSync(dist); fs.writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>Nyora native image fixture</title><link rel=stylesheet href=/fixture.css><h1>Native image fixture</h1>');
@@ -333,5 +340,6 @@ app.whenReady().then(async () => {
   console.log(`Passed real ${process.arch} helper + production Chromium relay native downloads/local import/CBZ export/cancel/CHIPS verification resume/offline IMG decode.`);
 }).then(async () => { await cleanup(); app.exit(0); }).catch(async error => {
   fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ passed: false, nonce, resources: assembledResources, appVersion: appPackage.version, platform: process.platform, arch: process.arch, error: error.message }, null, 2));
+  console.error('Fixture requests seen', JSON.stringify(calls.map(call => `${call.host}${call.path}`)));
   console.error(error.message, stage, JSON.stringify(features?.downloads?.snapshot().entries.map(job => ({ status: job.status, errorCode: job.errorCode, totalPages: job.totalPages, completedPages: job.completedPages }))), JSON.stringify(calls.filter(call => call.path === '/api/read/chapter' || call.path === '/verify-download').map(call => ({ path: call.path, clearancePresent: call.clearancePresent })))); await cleanup(); app.exit(1);
 });
