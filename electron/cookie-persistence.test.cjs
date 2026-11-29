@@ -138,11 +138,13 @@ test('continuous changes during flush bound an explicit save and leave no stale 
   } });
   cookies = fixtureValue.cookies; const { coordinator } = fixtureValue;
   const saving = coordinator.save(); let result;
-  saving.then(value => { result = { value }; }, error => { result = { error }; });
+  // Count passes when the explicit save settles: the automatic flush keeps running afterwards.
+  let passesAtSettle;
+  saving.then(value => { passesAtSettle = passes; result = { value }; }, error => { passesAtSettle = passes; result = { error }; });
   await turn();
   assert.ok(result?.error, 'A constantly dirty source must not hold the explicit save indefinitely');
   assert.equal(result.error.code, 'COOKIE_SAVE_BUSY');
-  assert.ok(passes <= 3); assert.deepEqual(coordinator.status(), { state: 'saving' });
+  assert.ok(passesAtSettle <= 3, `explicit save ran ${passesAtSettle} flush passes`); assert.deepEqual(coordinator.status(), { state: 'saving' });
   await coordinator.close(); assert.equal(coordinator.status().state, 'saved');
 });
 
