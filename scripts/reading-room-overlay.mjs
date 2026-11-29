@@ -80,9 +80,9 @@ export function overlayReadingRoom(source, key) {
     source = replaceOnce(source, '    const c = downloads.counts();', `    const c = downloads.counts();
     node.hidden = !downloads.list().length;
     clearDone.hidden = !downloads.list().some(job => ['COMPLETED', 'FAILED', 'CANCELLED'].includes(job.status));`, 'empty download storage actions');
-    source = replaceOnce(source, "  fragment.append(controls,el('p',{class:'download-queue-guidance',role:'status'},", "  if(rows.length)fragment.append(controls,el('p',{class:'download-queue-guidance',role:'status'},", 'empty queue controls');
+    source = replaceOnce(source, "  fragment.append(controls, el('p', { class: 'download-queue-guidance', role: 'status' },", "  if (rows.length) fragment.append(controls, el('p', { class: 'download-queue-guidance', role: 'status' },", 'empty queue controls');
     source = replaceOnce(source,
-      "  if(!rows.length)fragment.append(emptyState('No downloads yet — open a manga and tap Download.','download'));",
+      "  if (!rows.length) fragment.append(emptyState('No downloads yet — open a manga and tap Download.', 'download'));",
       `  if(!rows.length && !downloads.error()) {
     const browse = btn('Browse library', {variant:'accent', onClick:()=>router.navigate('library')});
     browse.dataset.downloadQueueAction = 'browse-library';

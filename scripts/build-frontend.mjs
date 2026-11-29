@@ -57,7 +57,6 @@ async function buildLockedFrontend() {
     const { overlayNativeStore, overlayNativeSettings, overlayNativeMisc } = await import(pathToFileURL(resolve(stagedScripts, 'native-service-overlay.mjs')).href + `?build=${Date.now()}`);
     const { awaitNativeMutations } = await import(pathToFileURL(resolve(stagedScripts, 'native-mutation-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlayLibraryTools, overlayReadingRoomCards } = await import(pathToFileURL(resolve(stagedScripts, 'library-tools-overlay.mjs')).href + `?build=${Date.now()}`);
-    const { overlayDownloadControls } = await import(pathToFileURL(resolve(stagedScripts, 'download-controls-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlayReaderParity } = await import(pathToFileURL(resolve(stagedScripts, 'reader-parity-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlaySourceFilters } = await import(pathToFileURL(resolve(stagedScripts, 'source-filters-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlayReadingRoom } = await import(pathToFileURL(resolve(stagedScripts, 'reading-room-overlay.mjs')).href + `?build=${Date.now()}`);
@@ -82,7 +81,6 @@ async function buildLockedFrontend() {
           if (key === 'screens/library.js') source = overlayLibraryTools(source);
           let transformed = awaitNativeMutations(source, key).source;
           if (key === 'screens/explore.js') transformed = overlaySourceFilters(transformed);
-          if (key === 'screens/downloads.js') transformed = overlayDownloadControls(transformed);
           transformed = overlayReadingRoom(transformed, key);
           transformed = overlayReaderParity(transformed, key);
           if (key === 'core/ui.js') transformed = overlayReadingRoomCards(transformed);

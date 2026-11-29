@@ -5,7 +5,6 @@ import { parse } from 'acorn';
 import { overlaySettings } from '../scripts/frontend-overlay.mjs';
 import { overlayNativeMisc, overlayNativeSettings } from '../scripts/native-service-overlay.mjs';
 import { awaitNativeMutations } from '../scripts/native-mutation-overlay.mjs';
-import { overlayDownloadControls } from '../scripts/download-controls-overlay.mjs';
 import { overlayReadingRoom } from '../scripts/reading-room-overlay.mjs';
 import { webRoot } from '../scripts/build-frontend.mjs';
 
@@ -15,7 +14,6 @@ for (const name of ['explore', 'settings', 'downloads', 'discover', 'details']) 
   let source = await readFile(`${webRoot}/web/${key}`, 'utf8');
   if (name === 'settings') source = overlayNativeSettings(overlaySettings(source));
   source = awaitNativeMutations(overlayNativeMisc(key, source), key).source;
-  if (name === 'downloads') source = overlayDownloadControls(source);
   sources[name] = overlayReadingRoom(source, key);
 }
 function declaration(source, name) {
@@ -89,8 +87,8 @@ test('settings keep category routes, native builders and nested back navigation 
 test('empty downloads offer library without queue controls, while load errors remain recoverable', () => {
   let rows=[],error=null,painted;const routes=[];
   const downloads={list:()=>rows,queuePaused:()=>false,warnings:()=>[],error:()=>error};
-  const paint=instantiate('downloads',['paintQueue'],{downloads,document:{createDocumentFragment:()=>node('fragment')},el:node,btn,
-    pendingDownloadControls:new Set(),downloadControlMutation:op=>op(),replaceDownloadQueue:(host,fragment)=>{painted=fragment;},
+  const paint=instantiate('downloads',['paintControlledQueue'],{downloads,document:{createDocumentFragment:()=>node('fragment')},el:node,btn,
+    pendingQueueControls:new Set(),platform:{mutate:op=>op()},replaceDownloadQueue:(host,fragment)=>{painted=fragment;},
     emptyState:message=>node('p',null,message),errorBox:message=>node('p',null,message),router:{navigate:route=>routes.push(route)},
     sectionHeader:(label,...children)=>node('header',null,label,...children),downloadRow:(view,job)=>node('article',null,job.id),ACTIVE:new Set(['RUNNING','QUEUED'])});
   paint({},{});
