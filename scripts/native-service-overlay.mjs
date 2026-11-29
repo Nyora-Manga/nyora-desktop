@@ -198,8 +198,8 @@ export function overlayNativeMisc(file, source) {
     event.preventDefault();
     if (!state.browseError || state.browseLoading) return;
     const operation = state.mode === 'SEARCH' ? 'content.search' : state.mode === 'LATEST' ? 'content.latest' : 'content.popular';
-    const matching = (event.detail.requests || []).some(request => request.operation === operation && request.params?.id === store.source.id && request.params.page === state.page && (state.mode !== 'SEARCH' || request.params.q === state.query.trim()));
-    if (matching) loadBrowse(state.page, true);
+    const matching = (event.detail.requests || []).some(request => request.operation === operation && request.params?.id === store.source.id && request.params.page === state.browseRequestPage && (state.mode !== 'SEARCH' || request.params.q === state.query.trim() && (request.params.f || '[]') === JSON.stringify(state.browseFilters)));
+    if (matching) loadBrowse(state.browseRequestPage, true);
   };
   window.addEventListener('nyora:source-content-recovered', _onSourceContentRecovered);`, 'Explore source recovery handler');
     source = replaceOnce(source, 'let _onSourcesSynced = null;', 'let _onSourcesSynced = null;\nlet _onSourceContentRecovered = null;', 'single Explore recovery listener');

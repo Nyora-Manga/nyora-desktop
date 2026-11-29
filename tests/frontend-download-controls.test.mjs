@@ -35,14 +35,17 @@ test('native export receipts report saved or cancelled without inventing success
 });
 
 test('shared queue controls reach the native engine through the desktop platform mutation hook',async()=>{
-  const {platform}=await import('../frontend/platform.js');
+  // frontend/platform.js imports bundle-only aliases, so check its binding and run the bound function.
+  const {readFile}=await import('node:fs/promises');
+  const platformSource=await readFile(new URL('../frontend/platform.js',import.meta.url),'utf8');
+  assert.match(platformSource,/^import \{ desktopMutation \} from '\.\/native-services\.js';$/m);
+  assert.match(platformSource,/^ {2}mutate: desktopMutation,$/m);
   const {desktopMutation}=await import('../frontend/native-services.js');
-  assert.equal(platform.mutate,desktopMutation);
   const events=[],previous=globalThis.dispatchEvent;
   globalThis.dispatchEvent=event=>events.push(event.detail);
   try {
-    assert.equal(await platform.mutate(async()=>'ok'),'ok');
-    await assert.rejects(platform.mutate(async()=>{throw new Error('Disk full');}),/Disk full/);
+    assert.equal(await desktopMutation(async()=>'ok'),'ok');
+    await assert.rejects(desktopMutation(async()=>{throw new Error('Disk full');}),/Disk full/);
   } finally { globalThis.dispatchEvent=previous; }
   assert.deepEqual(events,['Disk full']);
 });

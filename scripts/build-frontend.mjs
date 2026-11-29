@@ -58,7 +58,6 @@ async function buildLockedFrontend() {
     const { awaitNativeMutations } = await import(pathToFileURL(resolve(stagedScripts, 'native-mutation-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlayLibraryTools, overlayReadingRoomCards } = await import(pathToFileURL(resolve(stagedScripts, 'library-tools-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlayReaderParity } = await import(pathToFileURL(resolve(stagedScripts, 'reader-parity-overlay.mjs')).href + `?build=${Date.now()}`);
-    const { overlaySourceFilters } = await import(pathToFileURL(resolve(stagedScripts, 'source-filters-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlayReadingRoom } = await import(pathToFileURL(resolve(stagedScripts, 'reading-room-overlay.mjs')).href + `?build=${Date.now()}`);
     for (const [file, transform] of [['app.js', overlayApp], ['screens/settings.js', overlaySettings], ['screens/welcome.js', overlayWelcome], ['index.html', overlayHtml]]) {
       const path = resolve(stagedWeb, file);
@@ -80,7 +79,6 @@ async function buildLockedFrontend() {
           let source = overlayNativeMisc(key, await readFile(path, 'utf8'));
           if (key === 'screens/library.js') source = overlayLibraryTools(source);
           let transformed = awaitNativeMutations(source, key).source;
-          if (key === 'screens/explore.js') transformed = overlaySourceFilters(transformed);
           transformed = overlayReadingRoom(transformed, key);
           transformed = overlayReaderParity(transformed, key);
           if (key === 'core/ui.js') transformed = overlayReadingRoomCards(transformed);
@@ -133,13 +131,14 @@ async function buildLockedFrontend() {
     await build({ ...common, target: ['es2022'], entryPoints: [stagingEntry], outdir: out, entryNames: 'desktop', chunkNames: 'chunk-[hash]', splitting: true, metafile: true,
       define: { __NYORA_APP_VERSION__: JSON.stringify(manifest.appVersion), __NYORA_COLORIZER_WORKER_URL__: JSON.stringify(`/core/colorize/worker.js?v=${workerId}`) },
       plugins: [{ name: 'desktop-shared-boundary', setup(builder) {
-        for (const [name,file] of Object.entries({'nyora-reader-parity':'reader-parity.js','nyora-source-filters':'source-filters.js','nyora-source-filter-state':'source-filter-state.js','nyora-library-presentation':'library-presentation.js','nyora-library-tools':'library-tools.js','nyora-native-about':'native-about.js','nyora-native-sync':'native-sync.js','nyora-native-local':'native-local.js','nyora-native-runtime':'runtime-panel.js'})) builder.onResolve({filter:new RegExp(`^${name}$`)},()=>({path:resolve(stagedOverlay,file)}));
+        for (const [name,file] of Object.entries({'nyora-reader-parity':'reader-parity.js','nyora-library-presentation':'library-presentation.js','nyora-library-tools':'library-tools.js','nyora-native-about':'native-about.js','nyora-native-sync':'native-sync.js','nyora-native-local':'native-local.js','nyora-native-runtime':'runtime-panel.js'})) builder.onResolve({filter:new RegExp(`^${name}$`)},()=>({path:resolve(stagedOverlay,file)}));
         builder.onResolve({ filter: /^nyora-native-services$/ }, () => ({ path: resolve(stagedOverlay, 'native-services.js') }));
         builder.onResolve({ filter: /^nyora-native-backup$/ }, () => ({ path: resolve(stagedOverlay, 'native-backup.js') }));
         builder.onResolve({ filter: /^nyora-native-images$/ }, () => ({ path: resolve(stagedOverlay, 'native-images.js') }));
         builder.onResolve({ filter: /^nyora-source-verification$/ }, () => ({ path: resolve(stagedOverlay, 'source-verification.js') }));
         builder.onResolve({ filter: /^nyora-shared-ui$/ }, () => ({ path: resolve(stagedWeb, 'core/ui.js') }));
         builder.onResolve({ filter: /^nyora-shared-store$/ }, () => ({ path: resolve(stagedWeb, 'core/store.js') }));
+        builder.onResolve({ filter: /^nyora-shared-source-filter-state$/ }, () => ({ path: resolve(stagedWeb, 'core/source-filter-state.js') }));
         const replacements = { 'platform.js': 'platform.js', 'library.js': 'native-library.js', 'api.js': 'native-api.js', 'source-preferences.js': 'native-source-preferences.js', 'source-identity.js': 'native-source-identity.js', 'downloads.js': 'native-downloads.js', 'tracking.js': 'native-tracking.js', 'local-reader.js':'native-local-reader.js' };
         builder.onResolve({ filter: /(platform|library|api|source-preferences|source-identity|downloads|tracking|local-reader)\.js$/ }, (args) => {
           for (const [shared, native] of Object.entries(replacements)) if (resolve(dirname(args.importer), args.path) === resolve(stagedWeb, 'core', shared)) return { path: resolve(stagedOverlay, native) };

@@ -1,5 +1,5 @@
 import { nativeServices } from './native-services.js';
-import { filterLabel, setTag, toWireFilters, draftFromWire, validateFilterDraft } from './source-filter-state.js';
+import { filterLabel, setTag, toWireFilters, draftFromWire, validateFilterDraft } from 'nyora-shared-source-filter-state';
 const optionCache = new Map();
 
 export function openSourceFilters({ el, btn, modal, api, source, filters, query, onApply }) {

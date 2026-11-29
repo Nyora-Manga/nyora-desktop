@@ -155,7 +155,7 @@ test('Explore resumes matching failed SEARCH in place and ignores stale recovery
   const end = result.indexOf("  window.addEventListener('nyora:source-content-recovered'", start);
   assert(start >= 0 && end > start, 'Explore needs a checked recovery handler');
   const calls = [];
-  const state = { screen: 'browse', mode: 'SEARCH', query: 'fixture query', page: 2, browseError: 'Verification required', browseLoading: false, entries: [{ id: 'existing-page' }] };
+  const state = { screen: 'browse', mode: 'SEARCH', query: 'fixture query', page: 2, browseRequestPage: 2, browseFilters: [], browseError: 'Verification required', browseLoading: false, entries: [{ id: 'existing-page' }] };
   const root = { isConnected: true }, sourceId = 'data:ATSUMOE';
   const handler = Function('root', 'router', 'state', 'store', 'loadBrowse', `let _onSourceContentRecovered; ${result.slice(start, end)} return _onSourceContentRecovered;`)(root, { current: () => ({ name: 'explore' }) }, state, { source: { id: sourceId } }, (...args) => calls.push(args));
   const event = (operation = 'content.search', params = { id: sourceId, q: 'fixture query', page: 2 }) => ({ detail: { sourceId, requests: [{ operation, params }] }, prevented: false, preventDefault() { this.prevented = true; } });
