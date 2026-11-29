@@ -56,7 +56,6 @@ async function buildLockedFrontend() {
     const { overlayApp, overlaySettings, overlayWelcome, overlayHtml, replaceOnce } = await import(pathToFileURL(resolve(stagedScripts, 'frontend-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlayNativeStore, overlayNativeSettings, overlayNativeMisc } = await import(pathToFileURL(resolve(stagedScripts, 'native-service-overlay.mjs')).href + `?build=${Date.now()}`);
     const { awaitNativeMutations } = await import(pathToFileURL(resolve(stagedScripts, 'native-mutation-overlay.mjs')).href + `?build=${Date.now()}`);
-    const { overlayDesktopShortcuts } = await import(pathToFileURL(resolve(stagedScripts, 'desktop-shortcuts-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlayLibraryTools, overlayReadingRoomCards } = await import(pathToFileURL(resolve(stagedScripts, 'library-tools-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlayDownloadControls } = await import(pathToFileURL(resolve(stagedScripts, 'download-controls-overlay.mjs')).href + `?build=${Date.now()}`);
     const { overlayReaderParity } = await import(pathToFileURL(resolve(stagedScripts, 'reader-parity-overlay.mjs')).href + `?build=${Date.now()}`);
@@ -82,7 +81,6 @@ async function buildLockedFrontend() {
           let source = overlayNativeMisc(key, await readFile(path, 'utf8'));
           if (key === 'screens/library.js') source = overlayLibraryTools(source);
           let transformed = awaitNativeMutations(source, key).source;
-          transformed = overlayDesktopShortcuts(key, transformed);
           if (key === 'screens/explore.js') transformed = overlaySourceFilters(transformed);
           if (key === 'screens/downloads.js') transformed = overlayDownloadControls(transformed);
           transformed = overlayReadingRoom(transformed, key);

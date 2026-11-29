@@ -2,13 +2,13 @@
   "schema": 2,
   "web": {
     "repository": "Nyora-Manga/nyora-web",
-    "commit": "4936b5a8e5bdc08eead9e1e1c19d305bb0d78623",
+    "commit": "2eaedabbb44b9f468826824b87d1e865547a4f55",
     "paths": [
       "web",
       "LICENSE"
     ],
     "ort": "web/vendor/ort: fetched and SHA-256 verified by the commit's scripts/fetch-ort.mjs",
-    "tree": "da65ad1e51f4775f1aa06d2fb155fa96e0e9ade2"
+    "tree": "1e2b36f42ee25987064cc698f44d7df3a136d547"
   },
   "helper": {
     "repository": "Nyora-Manga/nyora-shared-datadriven",
