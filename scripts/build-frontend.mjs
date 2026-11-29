@@ -142,8 +142,8 @@ async function buildLockedFrontend() {
         builder.onResolve({ filter: /^nyora-source-verification$/ }, () => ({ path: resolve(stagedOverlay, 'source-verification.js') }));
         builder.onResolve({ filter: /^nyora-shared-ui$/ }, () => ({ path: resolve(stagedWeb, 'core/ui.js') }));
         builder.onResolve({ filter: /^nyora-shared-store$/ }, () => ({ path: resolve(stagedWeb, 'core/store.js') }));
-        const replacements = { 'library.js': 'native-library.js', 'api.js': 'native-api.js', 'source-preferences.js': 'native-source-preferences.js', 'source-identity.js': 'native-source-identity.js', 'downloads.js': 'native-downloads.js', 'tracking.js': 'native-tracking.js', 'local-reader.js':'native-local-reader.js' };
-        builder.onResolve({ filter: /(library|api|source-preferences|source-identity|downloads|tracking|local-reader)\.js$/ }, (args) => {
+        const replacements = { 'platform.js': 'platform.js', 'library.js': 'native-library.js', 'api.js': 'native-api.js', 'source-preferences.js': 'native-source-preferences.js', 'source-identity.js': 'native-source-identity.js', 'downloads.js': 'native-downloads.js', 'tracking.js': 'native-tracking.js', 'local-reader.js':'native-local-reader.js' };
+        builder.onResolve({ filter: /(platform|library|api|source-preferences|source-identity|downloads|tracking|local-reader)\.js$/ }, (args) => {
           for (const [shared, native] of Object.entries(replacements)) if (resolve(dirname(args.importer), args.path) === resolve(stagedWeb, 'core', shared)) return { path: resolve(stagedOverlay, native) };
         });
         builder.onResolve({ filter: /^\.\/shared-app\.js$/ }, () => ({ path: resolve(stagedWeb, 'app.js') }));
