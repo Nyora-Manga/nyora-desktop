@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'acorn';
 import './frontend-shared-modules.mjs';
-import { overlayNativeMisc } from '../scripts/native-service-overlay.mjs';
 import { awaitNativeMutations } from '../scripts/native-mutation-overlay.mjs';
 
 const original = await readFile(new URL('../vendor/web/web/core/ui.js', import.meta.url), 'utf8');
-const native = awaitNativeMutations(overlayNativeMisc('core/ui.js', original), 'core/ui.js').source;
+const native = awaitNativeMutations(original, 'core/ui.js').source;
 // The shared card with the desktop's platform hooks (Reading Room on).
 const source = native;
 const { platform: desktopPlatform } = await import('../frontend/platform.js');

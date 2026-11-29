@@ -1,3 +1,4 @@
+import './frontend-shared-modules.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -7,7 +8,6 @@ import { createImageRetries } from '../frontend/native-images.js';
 import { createVerificationActions } from '../frontend/service-status.js';
 import * as status from '../frontend/service-status.js';
 import { verificationAction } from '../frontend/source-verification.js';
-import { overlayNativeMisc } from '../scripts/native-service-overlay.mjs';
 import { webRoot } from '../scripts/build-frontend.mjs';
 
 const origin = 'http://127.0.0.1:31420';
@@ -65,17 +65,16 @@ test('verification actions do not retry while open, never infer solved from clos
   assert.deepEqual(calls.slice(2), [['read', 'data:ATSUMOE'], ['reload']]);
 });
 
-test('checked shared Explore overlay exposes verification for catalog, picker and active browse without filtering CF rows', async () => {
-  const path = resolve(webRoot, 'web/screens/explore.js');
-  const before = await readFile(path, 'utf8');
-  const result = overlayNativeMisc('screens/explore.js', before);
+test('shared Explore exposes the desktop verification control for catalog, picker and active browse without filtering CF rows', async () => {
+  const result = await readFile(resolve(webRoot, 'web/screens/explore.js'), 'utf8');
   parse(result, { ecmaVersion: 'latest', sourceType: 'module' });
-  assert.match(result, /sourceVerificationButton\(e\)/);
-  assert.equal((result.match(/sourceVerificationButton\(src\)/g) || []).length, 2);
-  assert.match(result, /close the window.*automatically/);
-  assert(!result.includes('Try another source.'));
-  assert.equal(await readFile(path, 'utf8'), before);
-  assert.throws(() => overlayNativeMisc('screens/explore.js', before.replace('          installBtn,', '          changedInstallButton,')), /Shared frontend drift/);
+  assert.match(result, /verifyButton\(e\)/);
+  assert.equal((result.match(/verifyButton\(src\)/g) || []).length, 2);
+  assert.match(result, /return platform\.sourceVerification \? platform\.sourceVerification\(source\) : null;/);
+  assert.match(result, /platform\.sourceVerification\n\s+\? 'Use Verify source to check access\. Complete any check, then close the window\. Nyora will check the source automatically\.'/);
+  const { platform } = await import('../frontend/platform.js');
+  const { sourceVerificationButton } = await import('../frontend/source-verification.js');
+  assert.equal(platform.sourceVerification, sourceVerificationButton);
 });
 
 test('automatic resume claims each closed verification ID once, including a missed open poll, and waits for saving', async () => {
@@ -150,7 +149,7 @@ test('proactive closed website checks access once without a failed request and w
 });
 
 test('Explore resumes matching failed SEARCH in place and ignores stale recovery without resetting mode/query/results', async () => {
-  const result = overlayNativeMisc('screens/explore.js', await readFile(resolve(webRoot, 'web/screens/explore.js'), 'utf8'));
+  const result = await readFile(resolve(webRoot, 'web/screens/explore.js'), 'utf8');
   const start = result.indexOf('  _onSourceContentRecovered = ');
   const end = result.indexOf("  window.addEventListener('nyora:source-content-recovered'", start);
   assert(start >= 0 && end > start, 'Explore needs a checked recovery handler');

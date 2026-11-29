@@ -2,11 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {parse} from 'acorn';
-import {overlayNativeMisc} from '../scripts/native-service-overlay.mjs';
 import {webRoot} from '../scripts/build-frontend.mjs';
 
 const original=await readFile(`${webRoot}/web/screens/explore.js`,'utf8');
-const source=overlayNativeMisc('screens/explore.js',original);
+const source=original;
 function declaration(name){
   let found;
   function walk(node){if(!node||typeof node!=='object')return;if(node.type==='FunctionDeclaration'&&node.id.name===name)found=node;for(const value of Object.values(node))if(Array.isArray(value))value.forEach(walk);else if(value&&typeof value==='object')walk(value);}

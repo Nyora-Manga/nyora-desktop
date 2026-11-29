@@ -31,9 +31,8 @@ test('a source that cannot combine search with filters rejects the combination',
 
 test('source recovery only retries the exact filters and failed page', async () => {
   const {readFile}=await import('node:fs/promises');
-  const {overlayNativeMisc}=await import('../scripts/native-service-overlay.mjs');
   const shared=await readFile(new URL('../vendor/web/web/screens/explore.js',import.meta.url),'utf8');
-  const result=overlayNativeMisc('screens/explore.js',shared);
+  const result=shared;
   const start=result.indexOf('  _onSourceContentRecovered = '),end=result.indexOf("  window.addEventListener('nyora:source-content-recovered'",start);
   const calls=[],state={screen:'browse',mode:'SEARCH',query:'',page:1,browseRequestPage:2,browseError:'Verification required',browseLoading:false,browseFilters:[{name:'Sort',type:'text',value:'ALPHABETICAL'}]};
   const handler=Function('root','router','state','store','loadBrowse',`let _onSourceContentRecovered; ${result.slice(start,end)} return _onSourceContentRecovered;`)({isConnected:true},{current:()=>({name:'explore'})},state,{source:{id:'data:test'}},(...args)=>calls.push(args));

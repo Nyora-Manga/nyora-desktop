@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'acorn';
-import { overlayNativeMisc } from '../scripts/native-service-overlay.mjs';
 import { awaitNativeMutations } from '../scripts/native-mutation-overlay.mjs';
 import { webRoot } from '../scripts/build-frontend.mjs';
 import { chapterBranch } from '../vendor/web/web/core/chapter-branches.js';
@@ -11,7 +10,7 @@ const sources = {};
 for (const name of ['explore', 'settings', 'downloads', 'discover', 'details']) {
   const key = `screens/${name}.js`;
   let source = await readFile(`${webRoot}/web/${key}`, 'utf8');
-  source = awaitNativeMutations(overlayNativeMisc(key, source), key).source;
+  source = awaitNativeMutations(source, key).source;
   sources[name] = source;
 }
 function declaration(source, name) {

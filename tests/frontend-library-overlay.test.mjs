@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'acorn';
 import './frontend-shared-modules.mjs';
-import { overlayNativeMisc } from '../scripts/native-service-overlay.mjs';
 
 // The shared Library screen with the desktop's platform hooks, as the desktop bundle resolves it.
 const tools = await import('../vendor/web/web/core/library-tools.js');
 const { platform: desktopPlatform } = await import('../frontend/platform.js');
 const original = await readFile(new URL('../vendor/web/web/screens/library.js', import.meta.url), 'utf8');
-const source = overlayNativeMisc('screens/library.js', original);
+const source = original;
 const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
 const render = tree.body.find(node => node.type === 'ExportNamedDeclaration' && node.declaration?.id?.name === 'render').declaration;
 const sorts = tree.body.find(node => node.type === 'VariableDeclaration' && node.declarations[0].id.name === 'SORTS').declarations[0].init;

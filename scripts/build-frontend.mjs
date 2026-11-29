@@ -53,17 +53,15 @@ async function buildLockedFrontend() {
     await assertBuildInputsStable(desktopRoot, manifest);
     // Execute the captured transformations and bundle the captured overlay;
     // neither path can pick up live edits after its provenance was recorded.
-    const { overlayNativeStore, overlayNativeMisc } = await import(pathToFileURL(resolve(stagedScripts, 'native-service-overlay.mjs')).href + `?build=${Date.now()}`);
     const { awaitNativeMutations } = await import(pathToFileURL(resolve(stagedScripts, 'native-mutation-overlay.mjs')).href + `?build=${Date.now()}`);
     // The desktop shell page: native boot entry and styles, community links with a dismiss
     // control, and none of the web's PWA, migration or SEO markup.
     await cp(resolve(stagedOverlay, 'index.html'), resolve(stagedWeb, 'index.html'));
-    const storePath = resolve(stagedWeb, 'core/store.js');
-    await writeFile(storePath, overlayNativeStore(await readFile(storePath, 'utf8')));
     await writeFile(resolve(stagedWeb, 'screens/local.js'), `export {meta,render,default} from 'nyora-native-local';\n`);
-    await writeFile(resolve(stagedWeb, 'core/migrations.js'), 'export async function runMigrations() {}\n');
-    // The desktop installs and updates itself, and has no browser sign-in welcome.
-    await writeFile(resolve(stagedWeb, 'core/pwa.js'), 'export function setupInstallPrompt() {}\nexport function registerServiceWorker() {}\n');
+    // Native service DTOs require no browser migrations.
+    await writeFile(resolve(stagedWeb, 'core/migrations.js'), 'export async function runMigrations() {}\nexport function scheduleMigrations() {}\n');
+    // The desktop installs, updates and stores itself, and has no browser sign-in welcome.
+    await writeFile(resolve(stagedWeb, 'core/pwa.js'), 'export function setupInstallPrompt() {}\nexport function registerServiceWorker() {}\nexport function scheduleStoragePersistence() {}\n');
     await writeFile(resolve(stagedWeb, 'screens/welcome.js'), 'export function shouldShowWelcome() { return false; }\nexport function showWelcome(onDone) { if (onDone) onDone(); }\nexport default { shouldShowWelcome, showWelcome };\n');
     await writeFile(resolve(stagedWeb, 'core/changelog.js'), "export const APP_VERSION='0.1.0'; export function shouldShowChangelog(){return false;} export function showChangelog(){} export function markChangelogSeen(){}\n");
     const overlayModules = async (dir, rel = '') => {
@@ -72,9 +70,7 @@ async function buildLockedFrontend() {
         const path = resolve(dir, entry.name);
         if (entry.isDirectory()) { if (key !== 'vendor') await overlayModules(path, key); }
         else if (entry.name.endsWith('.js') && (key.startsWith('screens/') || key === 'core/ui.js' || key === 'app.js')) {
-          let source = overlayNativeMisc(key, await readFile(path, 'utf8'));
-          let transformed = awaitNativeMutations(source, key).source;
-          await writeFile(path, transformed);
+          await writeFile(path, awaitNativeMutations(await readFile(path, 'utf8'), key).source);
         }
       }
     };
@@ -109,14 +105,12 @@ async function buildLockedFrontend() {
         for (const [name,file] of Object.entries({'nyora-native-about':'native-about.js','nyora-native-sync':'native-sync.js','nyora-native-local':'native-local.js','nyora-native-runtime':'runtime-panel.js'})) builder.onResolve({filter:new RegExp(`^${name}$`)},()=>({path:resolve(stagedOverlay,file)}));
         builder.onResolve({ filter: /^nyora-native-services$/ }, () => ({ path: resolve(stagedOverlay, 'native-services.js') }));
         builder.onResolve({ filter: /^nyora-native-backup$/ }, () => ({ path: resolve(stagedOverlay, 'native-backup.js') }));
-        builder.onResolve({ filter: /^nyora-native-images$/ }, () => ({ path: resolve(stagedOverlay, 'native-images.js') }));
-        builder.onResolve({ filter: /^nyora-source-verification$/ }, () => ({ path: resolve(stagedOverlay, 'source-verification.js') }));
         builder.onResolve({ filter: /^nyora-shared-ui$/ }, () => ({ path: resolve(stagedWeb, 'core/ui.js') }));
         builder.onResolve({ filter: /^nyora-shared-store$/ }, () => ({ path: resolve(stagedWeb, 'core/store.js') }));
         builder.onResolve({ filter: /^nyora-shared-source-filter-state$/ }, () => ({ path: resolve(stagedWeb, 'core/source-filter-state.js') }));
         builder.onResolve({ filter: /^nyora-shared-settings-ui$/ }, () => ({ path: resolve(stagedWeb, 'screens/settings-ui.js') }));
-        const replacements = { 'platform.js': 'platform.js', 'library.js': 'native-library.js', 'api.js': 'native-api.js', 'source-preferences.js': 'native-source-preferences.js', 'source-identity.js': 'native-source-identity.js', 'downloads.js': 'native-downloads.js', 'tracking.js': 'native-tracking.js', 'local-reader.js':'native-local-reader.js' };
-        builder.onResolve({ filter: /(platform|library|api|source-preferences|source-identity|downloads|tracking|local-reader)\.js$/ }, (args) => {
+        const replacements = { 'platform.js': 'platform.js', 'library.js': 'native-library.js', 'api.js': 'native-api.js', 'source-preferences.js': 'native-source-preferences.js', 'source-identity.js': 'native-source-identity.js', 'downloads.js': 'native-downloads.js', 'tracking.js': 'native-tracking.js', 'local-reader.js':'native-local-reader.js', 'device-storage.js': 'native-device-storage.js', 'prefs-storage.js': 'native-prefs-storage.js' };
+        builder.onResolve({ filter: /(platform|library|api|source-preferences|source-identity|downloads|tracking|local-reader|device-storage|prefs-storage)\.js$/ }, (args) => {
           for (const [shared, native] of Object.entries(replacements)) if (resolve(dirname(args.importer), args.path) === resolve(stagedWeb, 'core', shared)) return { path: resolve(stagedOverlay, native) };
         });
         // Whole shared modules the desktop supplies itself.

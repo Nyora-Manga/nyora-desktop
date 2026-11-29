@@ -7,7 +7,8 @@ const web = new URL('../vendor/web/web/', import.meta.url);
 const frontend = new URL('../frontend/', import.meta.url);
 const aliases = { 'nyora-shared-source-filter-state': new URL('core/source-filter-state.js', web).href };
 const replacements = { 'platform.js': 'platform.js', 'library.js': 'native-library.js', 'api.js': 'native-api.js', 'source-preferences.js': 'native-source-preferences.js',
-  'source-identity.js': 'native-source-identity.js', 'downloads.js': 'native-downloads.js', 'tracking.js': 'native-tracking.js', 'local-reader.js': 'native-local-reader.js' };
+  'source-identity.js': 'native-source-identity.js', 'downloads.js': 'native-downloads.js', 'tracking.js': 'native-tracking.js', 'local-reader.js': 'native-local-reader.js',
+  'device-storage.js': 'native-device-storage.js', 'prefs-storage.js': 'native-prefs-storage.js' };
 
 registerHooks({
   resolve(specifier, context, next) {

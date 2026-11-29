@@ -5,7 +5,6 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { webRoot } from '../scripts/build-frontend.mjs';
 import { createDesktopAdapter } from '../frontend/adapter.js';
-import { overlayNativeMisc, replaceOnce } from '../scripts/native-service-overlay.mjs';
 
 test('desktop adapter invokes the agreed contract and reports missing native runtime', async () => {
   const calls = [];
@@ -33,13 +32,14 @@ test('desktop platform keeps its own title, start screen, community links and wo
 
 test('build substitutes startup sync, install prompt, service worker and browser welcome without changing shared source', async () => {
   const build = await readFile(new URL('../scripts/build-frontend.mjs', import.meta.url), 'utf8');
-  assert.match(build, /writeFile\(resolve\(stagedWeb, 'core\/pwa\.js'\), 'export function setupInstallPrompt\(\) \{\}\\nexport function registerServiceWorker\(\) \{\}\\n'\)/);
+  assert.match(build, /writeFile\(resolve\(stagedWeb, 'core\/pwa\.js'\), 'export function setupInstallPrompt\(\) \{\}\\nexport function registerServiceWorker\(\) \{\}\\nexport function scheduleStoragePersistence\(\) \{\}\\n'\)/);
+  assert.match(build, /writeFile\(resolve\(stagedWeb, 'core\/migrations\.js'\), 'export async function runMigrations\(\) \{\}\\nexport function scheduleMigrations\(\) \{\}\\n'\)/);
   assert.match(build, /writeFile\(resolve\(stagedWeb, 'screens\/welcome\.js'\), 'export function shouldShowWelcome\(\) \{ return false; \}/);
   assert.match(build, /writeFile\(resolve\(stagedWeb, 'core\/auto-sync\.js'\), 'export function initAutoSync\(\) \{\}\\n'\)/);
   assert.match(build, /'screens\/settings-sections\.js': 'native-settings-sections\.js'/);
   assert.match(build, /'core\/translate\/overlay\.js': 'translation\/overlay\.js'/);
   const app = await readFile(resolve(webRoot, 'web/app.js'), 'utf8');
-  for (const name of ['setupInstallPrompt', 'registerServiceWorker']) assert.match(app, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from './core/pwa\\.js'`));
+  for (const name of ['setupInstallPrompt', 'registerServiceWorker', 'scheduleStoragePersistence']) assert.match(app, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from './core/pwa\\.js'`));
   assert.match(app, /import \{ shouldShowWelcome, showWelcome \} from '\.\/screens\/welcome\.js'/);
 });
 
@@ -67,11 +67,6 @@ test('desktop HTML delegates boot to desktop entry, removes migration/PWA claims
   for (const id of shell(shared)) if (id !== 'seo-intro') assert(desktop.has(id), `desktop index.html lacks #${id}`);
 });
 
-test('source drift fails loudly instead of silently enabling unsafe web paths', () => {
-  assert.throws(() => replaceOnce('missing', 'expected', '', 'boot'), /Shared frontend drift/);
-  assert.throws(() => replaceOnce('expected expected', 'expected', '', 'boot'), /Shared frontend drift/);
-});
-
 test('disabled sync cannot read a browser session or perform an upload', async () => {
   const sync = await import('../frontend/sync-disabled.js');
   assert.equal(sync.status().isAuthenticated, false);
@@ -84,7 +79,7 @@ test('disabled sync cannot read a browser session or perform an upload', async (
 test('two desktop reader retries replace _r while preserving issued media authority and headers', async () => {
   const path = resolve(webRoot, 'web/screens/reader.js');
   const original = await readFile(path, 'utf8');
-  const overlaid = overlayNativeMisc('screens/reader.js', original);
+  const overlaid = original;
   const start = overlaid.indexOf('  function bustPage(p) {');
   const end = overlaid.indexOf('  function brokenPage(p, i) {', start);
   assert(start >= 0 && end > start);
@@ -106,4 +101,18 @@ test('two desktop reader retries replace _r while preserving issued media author
   }
   assert.equal(bustPage(null), null);
   assert.equal(await readFile(path, 'utf8'), original);
+});
+
+test('the build swaps browser storage for native preferences and session memory', async () => {
+  const build = await readFile(new URL('../scripts/build-frontend.mjs', import.meta.url), 'utf8');
+  assert.match(build, /'device-storage\.js': 'native-device-storage\.js', 'prefs-storage\.js': 'native-prefs-storage\.js'/);
+  assert.doesNotMatch(build, /native-service-overlay|overlayNative/);
+  const prefs = await import('../frontend/native-prefs-storage.js');
+  assert.deepEqual(prefs.prefDefaults, { darkStyle: 'SOFT' });
+  assert.equal(prefs.writeMangaCache, null);
+  assert.deepEqual(prefs.readMangaCache(), []);
+  assert.equal(typeof prefs.commitPrefs, 'function');
+  for (const file of ['native-prefs-storage.js', 'native-device-storage.js']) {
+    assert.doesNotMatch(await readFile(new URL(`../frontend/${file}`, import.meta.url), 'utf8'), /localStorage|indexedDB/);
+  }
 });

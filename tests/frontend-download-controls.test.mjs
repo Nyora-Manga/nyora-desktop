@@ -53,11 +53,10 @@ test('shared queue controls reach the native engine through the desktop platform
 test('the shipped downloads screen keeps queue controls, held rows and focus identity after the native transforms',async()=>{
   const {readFile}=await import('node:fs/promises');
   const {webRoot}=await import('../scripts/build-frontend.mjs');
-  const {overlayNativeMisc}=await import('../scripts/native-service-overlay.mjs');
   const {awaitNativeMutations}=await import('../scripts/native-mutation-overlay.mjs');
   const key='screens/downloads.js';
   const shared=await readFile(`${webRoot}/web/${key}`,'utf8');
-  const source=awaitNativeMutations(overlayNativeMisc(key,shared),key).source;
+  const source=awaitNativeMutations(shared,key).source;
   assert.match(source,/import \{ platform \} from '\.\.\/core\/platform\.js';/);
   assert.match(source,/if \(typeof downloads\.queuePaused === 'function'\) \{ paintControlledQueue\(view, host\); return; \}/);
   const start=source.indexOf('function paintControlledQueue(view, host) {'),end=source.indexOf('\nfunction downloadRow(view, job) {',start);
