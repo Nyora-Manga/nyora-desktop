@@ -34,7 +34,7 @@ macOS ARM64 uses the checksum-pinned JDK in `runtime-lock.json`. For other platf
 
 Package with `npm run package:mac`, `package:win` or `package:linux` for ARM64; append `:x64` for Intel/AMD. Cross-compiling a helper runtime is deliberately rejected. Linux headless CI runs the packaging command under `xvfb-run -a`.
 
-The repository is self-contained: `vendor/web` and `vendor/helper` capture the current shared frontend and helper inputs. No private sibling checkout, hosted helper or manually assembled development folder is needed. Upstream provenance is recorded in `vendor/provenance.json`. Desktop-specific UI transformations live in `scripts/*overlay.mjs` and `frontend/`.
+The repository is self-contained: no private sibling checkout, hosted helper or manually assembled development folder is needed. `vendor/web`, `vendor/helper/src` and `vendor/helper/data` are exact copies of pushed commits of `nyora-web` (its `desktop` branch), `nyora-shared-datadriven` and `nyora-data-driven`. `vendor/provenance.json` records each commit and the copy's git tree hash, and `tests/helper-vendor-provenance.test.mjs` fails if a vendored file is edited by hand. To change one, commit and push it in its own repository, then run `nyora-engine vendor-desktop` and commit `vendor/` with the provenance file. Desktop-specific UI transformations live in `scripts/*overlay.mjs` and `frontend/`.
 
 ## Verification and releases
 

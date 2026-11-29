@@ -1,19 +1,29 @@
 {
+  "schema": 2,
   "web": {
     "repository": "Nyora-Manga/nyora-web",
-    "baseCommit": "65a2c2a24504bbae8259313f6510922a6d320d20",
-    "includesLocalDesktopChanges": true
+    "commit": "4936b5a8e5bdc08eead9e1e1c19d305bb0d78623",
+    "paths": [
+      "web",
+      "LICENSE"
+    ],
+    "ort": "web/vendor/ort: fetched and SHA-256 verified by the commit's scripts/fetch-ort.mjs",
+    "tree": "da65ad1e51f4775f1aa06d2fb155fa96e0e9ade2"
   },
   "helper": {
     "repository": "Nyora-Manga/nyora-shared-datadriven",
-    "baseCommit": "7d8b42686992840c64c6360bdf6638f36bb78555",
-    "includesLocalDesktopChanges": false,
-    "includesUncommittedSharedChanges": true,
-    "syncedAt": "2026-11-29T09:44:02.235Z"
+    "commit": "1872d13312958cd959da31185bf991a50a5df2cf",
+    "paths": [
+      "src"
+    ],
+    "tree": "b8925bce59e5327468911d43a9babaf4f2260f3d"
   },
   "data": {
     "repository": "Nyora-Manga/nyora-data-driven",
-    "baseCommit": "8bfb07b47fbeda684818d05220d574f905e29b4e",
-    "includesLocalDesktopChanges": false
+    "commit": "8bfb07b47fbeda684818d05220d574f905e29b4e",
+    "paths": [
+      "."
+    ],
+    "tree": "c3c3228408d180e11ce2a9217457278282b7cc60"
   }
 }
