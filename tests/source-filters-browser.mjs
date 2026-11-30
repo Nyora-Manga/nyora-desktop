@@ -9,7 +9,7 @@ const browser=await chromium.launch({headless:true,...(await browserOptions())})
 const context=await browser.newContext({viewport:{width:1380,height:940}});
 await context.addInitScript(()=>{
  window.__calls=[];let prefs={onboarded:true,appearance:'DARK',darkStyle:'SOFT'};
- const sources=[{id:'data:ATSUMOE',name:'Filter fixture',lang:'en',isInstalled:true,isPinned:true},{id:'data:OTHER',name:'Other source',lang:'en',isInstalled:true}];
+ const sources=[{id:'data:ATSUMOE',name:'Filter fixture',lang:'en',isInstalled:true,isPinned:true},{id:'data:OTHER',name:'Other source',lang:'en',isInstalled:true},{id:'data:PARTIAL',name:'Partial genres',lang:'en',isInstalled:true}];
  window.nyoraDesktop={runtimeStatus:()=>({runtime:'electron',dataMode:'native-helper',appVersion:'0.2.3'}),verificationStatus:()=>[],onNavigate:()=>()=>{},
  serviceRequest:async({operation,params={}})=>{
   window.__calls.push({operation,params});
@@ -21,6 +21,7 @@ await context.addInitScript(()=>{
   if(operation==='library.stats')return {};
   if(operation==='downloads.snapshot')return {entries:[],settings:{},queuePaused:false};
   if(operation==='tracking.capabilities')return {trackers:[]};
+  if(operation==='sources.filters' && params.id==='data:PARTIAL' && !window.__genresRecovered)return {tagsUnavailable:true,filters:[{name:'Sort',values:['ALPHABETICAL','ALPHABETICAL_DESC']}],tags:[],multipleTags:true,searchWithFilters:true};
   if(operation==='sources.filters')return {multipleTags:true,tagsExclusion:true,searchWithFilters:params.id!=='data:OTHER',tags:[{key:'uuid-adventure',title:'Adventure'},{key:'uuid-drama',title:'Drama'},...Array.from({length:30},(_,i)=>({key:'tag'+i,title:'Genre '+i}))],filters:[{name:'Sort',typeName:'text',values:['UPDATED','ALPHABETICAL','ALPHABETICAL_DESC']},{name:'State',typeName:'text',multiple:true,values:['ONGOING','FINISHED']},{name:'Rating',typeName:'text',values:['SAFE','ADULT']},{name:'Year',typeName:'text',values:[]},{name:'Locale',typeName:'text',values:[]}]};
   if(['content.popular','content.latest','content.search'].includes(operation)) {
    if(window.__emptyResults)return {entries:[],hasNextPage:false};
@@ -79,5 +80,21 @@ try{
  await open();await dialog.getByLabel('Title search',{exact:true}).fill('hero');await dialog.getByLabel('Sort by',{exact:true}).selectOption('ALPHABETICAL');
  await dialog.getByRole('button',{name:'Apply',exact:true}).click();assert.match(await dialog.getByRole('alert').innerText(),/separate from filters/);
  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();assert.deepEqual(errors,[]);
- console.log('PASS: apply, cancel, reset, source keys, pagination, presets, empty results, dark/light/narrow layout');
+ await page.evaluate(()=>location.hash='/explore?source=data%3APARTIAL');
+ await page.waitForFunction(()=>document.querySelector('.source-select .name')?.textContent==='Partial genres');
+ await open();
+ await dialog.getByLabel('Sort by',{exact:true}).selectOption('ALPHABETICAL_DESC');
+ await dialog.getByRole('status').filter({hasText:'Genres could not be loaded'}).waitFor();
+ await page.evaluate(()=>window.__genresRecovered=true);
+ await dialog.getByRole('button',{name:'Retry genres',exact:true}).click();
+ await dialog.getByRole('button',{name:'Include Adventure',exact:true}).waitFor();
+ assert.equal(await dialog.getByLabel('Sort by',{exact:true}).inputValue(),'ALPHABETICAL_DESC','retry preserves the draft sort');
+ await dialog.getByRole('button',{name:'Include Adventure',exact:true}).click();
+ await dialog.getByRole('button',{name:'Apply',exact:true}).click();
+ await page.waitForFunction(()=>window.__calls.some(c=>c.operation==='content.search' && c.params.id==='data:PARTIAL'));
+ const recovered=await page.evaluate(()=>JSON.parse(window.__calls.filter(c=>c.operation==='content.search' && c.params.id==='data:PARTIAL').at(-1).params.f));
+ assert(recovered.some(f=>f.name==='Sort'&&f.value==='ALPHABETICAL_DESC'));
+ assert(recovered.some(f=>f.name==='Tags'&&f.value==='uuid-adventure'));
+ assert.deepEqual(errors,[]);
+ console.log('PASS: partial genre failure and retry with preserved sort; apply, cancel, reset, source keys, pagination, presets, empty results, dark/light/narrow layout');
 }finally{await browser.close();await new Promise(r=>server.close(r));}
