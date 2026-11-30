@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { checkDesktopCommands } from './feature-commands-browser.mjs';
 async function browserFixture() {
-  const fixture = `<!doctype html><html><head><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/frontend/desktop-commands.css"></head><body><aside id="sidebar"><div class="brand">Nyora</div></aside><main id="view"><input id="searchInput"></main><div id="modalRoot"></div><script type="module">
+  const fixture = `<!doctype html><html><head><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/desktop.css"></head><body><aside id="sidebar"><div class="brand">Nyora</div></aside><main id="view"><input id="searchInput"></main><div id="modalRoot"></div><script type="module">
     import {mountDesktopCommands} from '/frontend/desktop-palette.js';
     const services={snapshot:()=>({history:[],favourites:[]})};
     window.__navigationCalls=[];
@@ -14,7 +14,7 @@ async function browserFixture() {
   </script></body></html>`;
   const server = createServer(async (request, response) => {
     try {
-      if (request.url === '/styles.css') { response.setHeader('Content-Type', 'text/css'); response.end(await readFile(new URL('../vendor/web/web/styles.css', import.meta.url))); }
+      if (['/styles.css', '/desktop.css'].includes(request.url)) { response.setHeader('Content-Type', 'text/css'); response.end(await readFile(new URL('../vendor/web/web'+request.url, import.meta.url))); }
       else if (request.url.startsWith('/frontend/')) { response.setHeader('Content-Type', request.url.endsWith('.css') ? 'text/css' : 'application/javascript'); response.end(await readFile(new URL('..'+request.url, import.meta.url))); }
       else response.end(fixture);
     } catch { response.writeHead(404); response.end(); }

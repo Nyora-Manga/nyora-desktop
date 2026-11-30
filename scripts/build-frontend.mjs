@@ -81,10 +81,8 @@ async function buildLockedFrontend() {
     await rm(out, { recursive: true, force: true });
     await mkdir(out, { recursive: true });
     await cp(stagedWeb, out, { recursive: true });
-    const desktopStyles = await Promise.all(['desktop.css', 'desktop-motion.css', 'desktop-commands.css', 'reading-room.css', 'library-tools.css', 'download-controls.css', 'reading-room-screens.css', 'source-filters.css', 'reader-parity.css', 'input-focus.css']
-      .map(file => readFile(resolve(stagedOverlay, file), 'utf8')));
-    await writeFile(resolve(out, 'desktop.css'), desktopStyles.join('\n'));
-    await cp(resolve(stagedOverlay, 'fonts'), resolve(out, 'fonts'), { recursive: true });
+    // desktop.css is the web's own: it composes the desktop shell on the shared editorial
+    // palette and type, so the desktop adds no stylesheet of its own.
     await cp(resolve(stagedOverlay, 'service-contract.json'), resolve(out, 'service-contract.json'));
     const workerPaths = ['core/translate/tl-worker.js', 'core/colorize/worker.js'];
     const common = { bundle: true, minify: true, format: 'esm', target: ['es2020'], legalComments: 'none' };

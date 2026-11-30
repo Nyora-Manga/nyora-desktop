@@ -57,7 +57,9 @@ test('native settings sections route cloud account through native sync and strip
 test('desktop HTML delegates boot to desktop entry, removes migration/PWA claims and keeps the shared shell', async () => {
   const html = await readFile(new URL('../frontend/index.html', import.meta.url), 'utf8');
   assert.match(html, /src="\/desktop.js"/);
-  assert.match(html, /<link rel="stylesheet" href="\/styles.css" \/><link rel="stylesheet" href="\/desktop.css" \/>/);
+  // The web's own stylesheets, in its order: shared design, desktop composition, Glass layout.
+  assert.match(html, /<link rel="stylesheet" href="\/styles.css" \/>\s*<link rel="stylesheet" href="\/desktop.css" \/>\s*<link rel="stylesheet" href="\/ios.css" \/>/);
+  assert.equal((html.match(/rel="stylesheet"/g) || []).length, 3, 'the desktop adds no stylesheet of its own');
   assert.match(html, /<button id="desktop-dismiss-community" type="button"/);
   for (const forbidden of ['src="/boot/migrate.js"', 'src="/boot/theme.js"', 'rel="manifest"', 'application/ld+json', 'src="/app.js', 'offline-capable PWA', 'fonts.googleapis.com']) assert(!html.includes(forbidden), forbidden);
   // The shared screens find their mount points by id; a new one in nyora-web's shell must reach the desktop page.

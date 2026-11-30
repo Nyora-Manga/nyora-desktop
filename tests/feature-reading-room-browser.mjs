@@ -90,10 +90,11 @@ export async function checkReadingRoom(page,base) {
     await page.evaluate(async()=>{delete window.__featureSources;await NYORA_SERVICES.library.hydrate();});
     await page.goto(base+'/#/settings?s=appearance');
     await page.locator('.reading-appearance-preview').waitFor();
-    assert(await page.evaluate(async()=>{
-      const faces=await document.fonts.load('600 28px "Nyora Poppins"');
-      return faces.some(face=>face.family==='Nyora Poppins' && face.status==='loaded');
-    }),'bundled display font loads without Google Fonts');
+    assert(await page.evaluate(()=>{
+      const display=getComputedStyle(document.documentElement).getPropertyValue('--font-display');
+      const title=getComputedStyle(document.querySelector('.settings-subheader h1, .page-title, .view h1, .view h2')).fontFamily;
+      return /Charter/.test(display) && /Charter/.test(title) && ![...document.fonts].length;
+    }),'titles use the system Charter serif, with no webfont to fetch');
     await page.screenshot({path:resolve(evidence,'settings-dark.png'),animations:'disabled'});
     const categories = page.locator('.reading-settings-categories');
     const detail = page.locator('.reading-settings-detail');

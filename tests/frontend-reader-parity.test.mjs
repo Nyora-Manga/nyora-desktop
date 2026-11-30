@@ -26,6 +26,6 @@ test('the shared screens offer vertical pages and the chapter branch picker the 
   assert.match(reader,/'reader-paged' \+ \(mode === 'VERTICAL' \? ' vertical' : ''\)/);
   assert.match(settings,/\{ value: 'VERTICAL', label: 'Vertical pages' \}/);
   assert.match(details,/el\('div', \{ class: 'd2-toolbar-r' \}, branchSelect, markAllBtn, filterBtn, sortBtn\)/);
-  const css=await readFile(new URL('../frontend/reader-parity.css',import.meta.url),'utf8');
+  const css=await readFile(new URL('desktop.css',web),'utf8');
   for(const selector of ['.reader-paged-track.vertical','.reader-paged.vertical .reader-zone.left','.chapter-branch-select[hidden]'])assert(css.includes(selector),selector);
 });
