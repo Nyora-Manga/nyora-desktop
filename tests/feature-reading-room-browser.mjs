@@ -29,7 +29,7 @@ export async function checkReadingRoom(page,base) {
         assert(fits, label+' fits the empty Library: '+JSON.stringify({box,width,height}));
       }
       assert.equal(await page.locator('.desktop-main-nav [data-route]').count(),6);
-      assert.equal(await page.locator('.desktop-community-links').isVisible(),false);
+      assert.equal(await page.locator('.desktop-community-links').count(),0);
       assert.equal(await page.locator('.library-tools').isVisible(),false);
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       await page.screenshot({path:resolve(evidence,'library-empty-'+width+'.png'),animations:'disabled'});

@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDesktopAdapter } from '../frontend/adapter.js';
-import { createVerificationActions } from '../frontend/service-status.js';
-import * as verification from '../frontend/source-verification.js';
+import { createVerificationActions } from '../frontend/native-source-access.js';
 
 test('source cookie save uses exact native identity and exposes save errors without cookie export', async () => {
   const calls = [];
@@ -21,17 +20,4 @@ test('verification UI actions offer no manual cookie save and still block image 
   const actions = createVerificationActions(adapter, {}, { retrySource: () => assert.fail('image retry') }, () => assert.fail('reload'));
   assert.equal(actions.saveCookies, undefined);
   await assert.rejects(actions.retryImages('data:ATSUMOE'), /Close the verification window/);
-});
-
-test('automatic session saving shows progress/failure only and no cookie counts or solved claims', () => {
-  assert.equal(typeof verification.formatCookieStatus, 'function');
-  const format = verification.formatCookieStatus;
-  assert.equal(format({ state: 'saved', persistentCookies: 1, sessionCookies: 2 }), '');
-  assert.equal(format({ state: 'saved', persistentCookies: 0, sessionCookies: 1 }), '');
-  assert.equal(format({ state: 'saved', persistentCookies: 0, sessionCookies: 0 }), '');
-  assert.equal(format({ state: 'saving' }), 'Saving your session…');
-  assert.match(format({ state: 'failed' }), /could not be saved/);
-  assert(!format({ state: 'failed' }).includes('Save cookies'));
-  assert.equal(format({ state: 'idle' }), '');
-  for (const state of ['saved', 'saving', 'failed', 'idle']) assert(!/solved|verified/i.test(format({ state, persistentCookies: 2, sessionCookies: 0 })));
 });

@@ -8,4 +8,6 @@ export async function signIn(email,password){current=await nativeServices.reques
 export async function register(email,password){current=await nativeServices.request('sync.register',{email,password});return refreshStatus();}
 export async function syncNow(){const result=await nativeServices.performBackup(()=>nativeServices.request('sync.now'),true);await refreshStatus();return result;}
 export async function signOut(){await nativeServices.request('sync.signOut');return refreshStatus();}
-export default {status,hasLocalData,refreshStatus,signIn,register,syncNow,signOut};
+// nyora-web's names for these: native sign-in already merges the library on the next sync.
+export const signInAndFetch=signIn, registerAndMigrate=register;
+export default {status,hasLocalData,refreshStatus,signIn,register,signInAndFetch,registerAndMigrate,syncNow,signOut};

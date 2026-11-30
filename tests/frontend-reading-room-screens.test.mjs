@@ -45,11 +45,13 @@ test('shared screens parse after native transforms and the desktop keeps the wid
   assert.match(sources.explore, /export const meta = \{ title: 'Sources',/);
   assert.match(sources.explore, /modal\(\{ title: 'Source catalogue'/);
   assert.match(sources.settings, /const wideLayout = \(\) => platform\.readingRoom \|\| matchMedia/);
-  const nativeSections = await readFile(new URL('../frontend/native-settings-sections.js', import.meta.url), 'utf8');
-  parse(nativeSections, {ecmaVersion:'latest',sourceType:'module'});
-  assert.match(nativeSections, /btn\('Create backup',/);
-  assert.match(nativeSections, /btn\('Restore backup',/);
-  assert.doesNotMatch(nativeSections + sources.settings, /Community links/);
+  // nyora-web's Settings sections offer the desktop's portable backups through platform.backup.
+  const sections = await readFile(new URL('../vendor/web/web/screens/settings-sections.js', import.meta.url), 'utf8');
+  parse(sections, {ecmaVersion:'latest',sourceType:'module'});
+  assert.match(sections, /platform\.backup \? buildPortableBackup\(platform\.backup\)/);
+  assert.match(sections, /btn\('Create backup',/);
+  assert.match(sections, /btn\('Restore backup',/);
+  assert.doesNotMatch(sections + sources.settings, /Community links/);
   assert.match(sources.discover, /throw new Error\('Recommendations could not be loaded\.'\);/);
   assert.doesNotMatch(sources.discover, /return EMPTY_FEED;/);
 });

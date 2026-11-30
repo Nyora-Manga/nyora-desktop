@@ -66,10 +66,17 @@ test('full desktop overlays restore downloads, durable read marks/search and saf
   }
 });
 test('consumer settings offer native download controls, cloud account and website sessions without prototype dead ends',async()=>{
-  const result=await readFile(new URL('../frontend/native-settings-sections.js',import.meta.url),'utf8');
+  // nyora-web's Settings sections, which take the desktop's runtime, backups and limits from its platform.
+  const result=await source('screens/settings-sections.js');
   parse(result,{ecmaVersion:'latest',sourceType:'module'});assert(!/desktop prototype|Prototype data|Downloads unavailable|Tracking unavailable/.test(result));
-  assert.match(result,/Merge and sync/);assert.match(result,/mountRuntimePanel/);assert.match(result,/downloads\.saveSettings/);
+  assert.match(result,/Merge and sync/);assert.match(result,/if \(platform\.runtime\) appendRuntime\(section, platform\.runtime\);/);assert.match(result,/mountRuntimePanel\(runtime, section\)/);assert.match(result,/downloads\.saveSettings/);
+  assert.match(result,/if \(t\.auth === 'access-token'\) return trackerTokenRow\(t, refresh\);/);
   assert(!/NYORA WEB 2\.0|reader for the browser/.test(result));
+  const {platform:host}=await import('../frontend/platform.js');
+  for(const name of ['status','openVerification','resetSourceSession','openBackupFolder','sources'])assert.equal(typeof host.runtime[name],'function',name);
+  assert.equal(host.capabilities.browserStorage,false,'browser storage rows stay out of desktop Settings');
+  assert.deepEqual(host.downloadLimits,{maxConcurrent:4,imageConcurrency:4,retries:3});
+  assert.equal(host.backup,(await import('../frontend/native-backup.js')).nativeBackup);
   const details=await source('screens/details.js');
   assert.match(details,/platform\.copy\.noTrackersHint \|\|/);
   const {platform}=await import('../frontend/platform.js');

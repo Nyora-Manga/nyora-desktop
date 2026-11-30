@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNativeServices } from '../frontend/native-services.js';
-import * as recovery from '../frontend/source-recovery.js';
+import './frontend-shared-modules.mjs';
+// nyora-web's source access notice reloads what the native services recovered.
+const recovery = await import('../vendor/web/web/desktop/source-status.js');
 import { createImageRetries } from '../frontend/native-images.js';
 import { SourceVerification } from '../electron/verification.cjs';
 

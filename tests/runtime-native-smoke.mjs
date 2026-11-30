@@ -150,11 +150,8 @@ try {
   const unauthenticated = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(2000) });
   assert.equal(unauthenticated.status, 401, 'Native helper listener must require its private launch bearer');
   checks.push({ check: 'Fixed renderer service boundary and authenticated private helper listener', passed: true });
-  await eventually(() => initialized.main.evaluate('document.documentElement.dataset.communityLinks === "shown"'), { label: 'dismissible community links ready' });
-  assert.equal(await initialized.main.evaluate('document.querySelectorAll("#sidebar .nav-item-community").length'), 0);
-  await initialized.main.evaluate('document.getElementById("desktop-dismiss-community").click()');
-  await eventually(() => initialized.main.evaluate('document.documentElement.dataset.communityLinks === "hidden"'), { label: 'community links dismissal acknowledged by native storage' });
-  assert.equal((await service(initialized, 'ui.preferences.get')).hideCommunityLinks, true);
+  // Discord lives in Settings → About; neither the sidebar nor the header promotes it.
+  assert.equal(await initialized.main.evaluate('document.querySelectorAll("#sidebar .nav-item-community, .desktop-community-links").length'), 0);
   await stop(initialized);
   await seedSyntheticManga();
 
@@ -173,9 +170,8 @@ try {
 
   const restarted = await launch();
   await assertLibrary(restarted);
-  await eventually(() => restarted.main.evaluate('document.documentElement.dataset.communityLinks === "hidden"'), { label: 'community dismissal retained across full app restart' });
-  assert.equal(await restarted.main.evaluate('getComputedStyle(document.querySelector(".desktop-community-links")).display'), 'none');
-  checks.push({ check: 'Community promotion dismissal through the actual UI stays hidden across full application restart', passed: true });
+  assert.equal(await restarted.main.evaluate('document.querySelectorAll("#sidebar .nav-item-community, .desktop-community-links").length'), 0);
+  checks.push({ check: 'No community promotion in the sidebar or header, before or after a full application restart', passed: true });
   checks.push({ check: 'Native SQLite library state survives full Electron/helper restart', passed: true });
   await stop(restarted);
   const manifest = JSON.parse(await readFile(join(project, 'resources/helper/manifest.json'), 'utf8'));

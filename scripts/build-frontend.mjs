@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createFrontendManifest, assertBuildInputsStable } from './frontend-manifest.mjs';
+import { nativeBridge } from './native-bridge.mjs';
 
 export const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const webRoot = resolve(process.env.NYORA_WEB_DIR || resolve(desktopRoot, 'vendor/web'));
@@ -51,69 +52,35 @@ async function buildLockedFrontend() {
     await cp(resolve(desktopRoot, 'scripts'), stagedScripts, { recursive: true });
     const manifest = await createFrontendManifest(desktopRoot, webRoot, { sourceRoot: stagedWeb, overlayRoot: stagedOverlay, scriptsRoot: stagedScripts });
     await assertBuildInputsStable(desktopRoot, manifest);
-    // Bundle the captured shared source and overlay; neither can pick up live edits after its
-    // provenance was recorded. The shared source is used as captured: the desktop only swaps
-    // whole modules, below and in the esbuild resolver.
-    // The desktop shell page: native boot entry and styles, community links with a dismiss
-    // control, and none of the web's PWA, migration or SEO markup.
-    await cp(resolve(stagedOverlay, 'index.html'), resolve(stagedWeb, 'index.html'));
-    await writeFile(resolve(stagedWeb, 'screens/local.js'), `export {meta,render,default} from 'nyora-native-local';\n`);
-    // Native service DTOs require no browser migrations.
-    await writeFile(resolve(stagedWeb, 'core/migrations.js'), 'export async function runMigrations() {}\nexport function scheduleMigrations() {}\n');
-    // The desktop installs, updates and stores itself, and has no browser sign-in welcome.
-    await writeFile(resolve(stagedWeb, 'core/pwa.js'), 'export function setupInstallPrompt() {}\nexport function registerServiceWorker() {}\nexport function scheduleStoragePersistence() {}\n');
-    await writeFile(resolve(stagedWeb, 'screens/welcome.js'), 'export function shouldShowWelcome() { return false; }\nexport function showWelcome(onDone) { if (onDone) onDone(); }\nexport default { shouldShowWelcome, showWelcome };\n');
-    await writeFile(resolve(stagedWeb, 'core/changelog.js'), "export const APP_VERSION='0.1.0'; export function shouldShowChangelog(){return false;} export function showChangelog(){} export function markChangelogSeen(){}\n");
-    await writeFile(resolve(stagedWeb, 'core/sync.js'), `export * from 'nyora-native-sync'; export {default} from 'nyora-native-sync';\n`);
-    await writeFile(resolve(stagedWeb, 'core/auto-sync.js'), 'export function initAutoSync() {}\n');
-    // frontend/desktop.js mounts the desktop shell and command palette itself.
-    await writeFile(resolve(stagedWeb, 'desktop/browser-shell.js'), 'export function mountBrowserDesktop() {}\n');
-    await rm(resolve(stagedWeb, 'sw.js'));
-    await rm(resolve(stagedWeb, 'boot/migrate.js'));
-    await rm(resolve(stagedWeb, 'manifest.webmanifest'));
-    await rm(resolve(stagedWeb, 'boot/theme.js'));
-    // Deployment metadata and ad-hoc web debug pages are not app assets.
-    for (const name of await readdir(stagedWeb)) {
-      if (/^_.*\.html$/.test(name) || ['_headers', '_redirects', 'llms.txt', 'robots.txt', 'sitemap.xml'].includes(name)) await rm(resolve(stagedWeb, name));
-    }
-    const stagingEntry = resolve(stagedWeb, 'desktop.js');
-    await writeFile(stagingEntry, `import ${JSON.stringify(resolve(stagedOverlay, 'desktop.js'))};\n`);
+    // The captured web is bundled as it is: no file of it is replaced. Its index.html serves both
+    // hosts and loads /app.js, which for the desktop is web/host.js: it awaits the desktop's
+    // platform.boot() (native services hydrated) before the app's modules evaluate. The resolver
+    // below swaps platform.js and the storage and service modules for the native bridge.
     await rm(out, { recursive: true, force: true });
     await mkdir(out, { recursive: true });
-    await cp(stagedWeb, out, { recursive: true });
-    // desktop.css is the web's own: it composes the desktop shell on the shared editorial
-    // palette and type, so the desktop adds no stylesheet of its own.
+    // The website's deployment metadata, debug pages and service worker are not app assets.
+    const websiteOnly = (path) => /^_.*\.html$/.test(path.split('/').at(-1)) || ['_headers', '_redirects', 'llms.txt', 'robots.txt', 'sitemap.xml', 'sw.js'].map((name) => resolve(stagedWeb, name)).includes(path);
+    await cp(stagedWeb, out, { recursive: true, filter: (path) => !websiteOnly(path) });
     await cp(resolve(stagedOverlay, 'service-contract.json'), resolve(out, 'service-contract.json'));
     const workerPaths = ['core/translate/tl-worker.js', 'core/colorize/worker.js'];
     const common = { bundle: true, minify: true, format: 'esm', target: ['es2020'], legalComments: 'none' };
     await build({ ...common, entryPoints: workerPaths.map((p) => resolve(stagedWeb, p)), outdir: out, outbase: stagedWeb });
     const workerId = createHash('sha256').update(await readFile(resolve(out, workerPaths[1]))).digest('hex').slice(0, 12);
-    await build({ ...common, target: ['es2022'], entryPoints: [stagingEntry], outdir: out, entryNames: 'desktop', chunkNames: 'chunk-[hash]', splitting: true, metafile: true,
+    await build({ ...common, target: ['es2022'], entryPoints: [resolve(stagedWeb, 'host.js')], outdir: out, entryNames: 'app', chunkNames: 'chunk-[hash]', splitting: true, metafile: true,
       define: { __NYORA_APP_VERSION__: JSON.stringify(manifest.appVersion), __NYORA_COLORIZER_WORKER_URL__: JSON.stringify(`/core/colorize/worker.js?v=${workerId}`) },
-      plugins: [{ name: 'desktop-shared-boundary', setup(builder) {
-        for (const [name,file] of Object.entries({'nyora-native-about':'native-about.js','nyora-native-sync':'native-sync.js','nyora-native-local':'native-local.js','nyora-native-runtime':'runtime-panel.js'})) builder.onResolve({filter:new RegExp(`^${name}$`)},()=>({path:resolve(stagedOverlay,file)}));
-        builder.onResolve({ filter: /^nyora-native-services$/ }, () => ({ path: resolve(stagedOverlay, 'native-services.js') }));
-        builder.onResolve({ filter: /^nyora-native-backup$/ }, () => ({ path: resolve(stagedOverlay, 'native-backup.js') }));
-        builder.onResolve({ filter: /^nyora-shared-ui$/ }, () => ({ path: resolve(stagedWeb, 'core/ui.js') }));
-        builder.onResolve({ filter: /^nyora-shared-store$/ }, () => ({ path: resolve(stagedWeb, 'core/store.js') }));
-        builder.onResolve({ filter: /^nyora-shared-source-filter-state$/ }, () => ({ path: resolve(stagedWeb, 'desktop/source-filter-state.js') }));
-        builder.onResolve({ filter: /^nyora-shared-settings-ui$/ }, () => ({ path: resolve(stagedWeb, 'screens/settings-ui.js') }));
-        const replacements = { 'platform.js': 'platform.js', 'library.js': 'native-library.js', 'api.js': 'native-api.js', 'source-preferences.js': 'native-source-preferences.js', 'source-identity.js': 'native-source-identity.js', 'downloads.js': 'native-downloads.js', 'tracking.js': 'native-tracking.js', 'local-reader.js':'native-local-reader.js', 'device-storage.js': 'native-device-storage.js', 'prefs-storage.js': 'native-prefs-storage.js' };
-        builder.onResolve({ filter: /(platform|library|api|source-preferences|source-identity|downloads|tracking|local-reader|device-storage|prefs-storage)\.js$/ }, (args) => {
-          for (const [shared, native] of Object.entries(replacements)) if (resolve(dirname(args.importer), args.path) === resolve(stagedWeb, 'core', shared)) return { path: resolve(stagedOverlay, native) };
+      plugins: [{ name: 'desktop-native-bridge', setup(builder) {
+        // Bare names only: a path is matched by where it resolves, so a frontend/ file never matches.
+        const names = new Set(Object.keys(nativeBridge).map((path) => path.split('/').at(-1)));
+        builder.onResolve({ filter: /\.js$/ }, (args) => {
+          if (args.kind === 'entry-point' || !names.has(args.path.split('/').at(-1))) return;
+          const target = resolve(dirname(args.importer), args.path);
+          for (const [shared, native] of Object.entries(nativeBridge)) if (target === resolve(stagedWeb, shared)) return { path: resolve(stagedOverlay, native) };
         });
-        // Whole shared modules the desktop supplies itself.
-        const moduleReplacements = { 'screens/settings-sections.js': 'native-settings-sections.js', 'core/translate/overlay.js': 'translation/overlay.js',
-          'desktop/browser-services.js': 'native-browser-services.js', 'desktop/source-filters.js': 'source-filters.js', 'desktop/library-presentation.js': 'library-presentation.js' };
-        builder.onResolve({ filter: /(settings-sections|overlay|browser-services|source-filters|library-presentation)\.js$/ }, (args) => {
-          for (const [shared, native] of Object.entries(moduleReplacements)) if (resolve(dirname(args.importer), args.path) === resolve(stagedWeb, shared)) return { path: resolve(stagedOverlay, native) };
-        });
-        builder.onResolve({ filter: /^\.\/shared-app\.js$/ }, () => ({ path: resolve(stagedWeb, 'app.js') }));
         builder.onResolve({ filter: /vendor\/md-elevated-card\.js$/ }, () => ({ path: require.resolve('@material/web/labs/card/elevated-card.js') }));
       } }],
       nodePaths: [resolve(desktopRoot, 'node_modules')],
     });
-    const keep = new Set(['desktop.js', 'env.js', 'oauth.js', 'boot/theme.js', ...workerPaths]);
+    const keep = new Set(['app.js', 'env.js', 'oauth.js', 'boot/migrate.js', 'boot/theme.js', 'boot/splash.js', ...workerPaths]);
     const prune = async (dir, rel = '') => {
       for (const entry of await readdir(dir, { withFileTypes: true })) {
         const path = resolve(dir, entry.name);
@@ -125,8 +92,7 @@ async function buildLockedFrontend() {
       }
     };
     await prune(out);
-    await writeFile(resolve(out, 'env.js'), `// Desktop services use only the native preload boundary.\nglobalThis.NYORA_SYNC_URL = '';\n`);
-    for (const file of await readdir(out)) if (/^(desktop|chunk-.*)\.js$/.test(file) && /\blocalStorage\s*[.\[]|\bindexedDB\s*[.\[]/.test(await readFile(resolve(out, file), 'utf8'))) throw new Error(`Browser personal storage leaked into desktop bundle: ${file}`);
+    for (const file of await readdir(out)) if (/^(app|chunk-.*)\.js$/.test(file) && /\blocalStorage\s*[.\[]|\bindexedDB\s*[.\[]/.test(await readFile(resolve(out, file), 'utf8'))) throw new Error(`Browser personal storage leaked into desktop bundle: ${file}`);
     await writeFile(resolve(out, 'frontend-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
     await assertBuildInputsStable(desktopRoot, manifest);
     const previous = resolve(desktopRoot, '.frontend-previous');

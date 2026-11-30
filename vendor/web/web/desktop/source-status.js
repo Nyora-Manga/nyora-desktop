@@ -1,45 +1,88 @@
-import { nativeImageRetries } from './native-images.js';
-import { verificationInstructions, formatCookieStatus, verificationAction, updateSourceVerification } from './source-verification.js';
+// Source access for a host that verifies sources in its own website window (platform.sourceAccess):
+// the Verify source control Explore shows beside a source, and the notice above the screen while a
+// source needs a check. The host's status entries drive both; nothing here talks to a source.
+import { platform } from '../core/platform.js';
 
-export function createVerificationActions(adapter, services, images, reload) {
-  async function assertClosed(sourceId) {
-    const entries = await adapter.verificationStatus();
-    if (entries.some((entry) => entry.sourceId === sourceId && entry.phase === 'verification-opened')) throw new Error('Close the verification window, then retry.');
+// A source's Verify control opened its website, or failed to.
+const OPENED = 'nyora:source-access-opened', OPEN_FAILED = 'nyora:source-access-open-failed';
+// Something opened a source website outside the notice: check access again now.
+export function sourceAccessOpened() { window.dispatchEvent(new CustomEvent(OPENED)); }
+
+export const verificationInstructions = 'Complete any check, then close the window. Nyora will check the source automatically.';
+
+export function formatCookieStatus(cookies) {
+  if (cookies?.state === 'saving') return 'Saving your session…';
+  if (cookies?.state === 'failed') return 'Your session could not be saved. You may need to verify again after restarting the app.';
+  return '';
+}
+
+export function verificationAction(entry, recovery) {
+  if (entry?.cookies?.state === 'saving') return { label: 'Saving session…', disabled: true };
+  if (recovery?.state === 'checking') return { label: 'Checking…', disabled: true };
+  if (entry?.phase === 'verification-opened') return { label: entry.manual ? 'Website open' : 'Verification open', disabled: true };
+  return { label: entry?.phase === 'verification-required' && !entry.manual ? 'Verify source' : 'Open website', disabled: false };
+}
+
+let currentEntries = new Map(), currentRecovery = new Map();
+const buttons = new Set();
+function applyState(button) {
+  const sourceId = button.dataset.sourceId;
+  const entry = currentEntries.get(sourceId);
+  const state = verificationAction(entry, currentRecovery.get(sourceId));
+  button.textContent = state.label;
+  button.disabled = state.disabled;
+  button.title = entry && !entry.manual ? verificationInstructions : 'Open this source website';
+}
+// One trusted status poll updates every mounted source control. Catalog rows
+// never fan out into native requests or retain disconnected button listeners.
+export function updateSourceVerification(entries, recovery = new Map()) {
+  currentEntries = new Map(entries.map(entry => [entry.sourceId, entry]));
+  currentRecovery = recovery;
+  for (const reference of buttons) {
+    const button = reference.deref();
+    if (!button?.isConnected) { buttons.delete(reference); continue; }
+    applyState(button);
   }
-  async function retryContent(sourceId) {
+}
+
+// The host chooses the catalogue-bound target and decides whether access works.
+export function sourceVerificationButton(source) {
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'btn btn-ghost btn-sm desktop-verify-source';
+  button.dataset.sourceId = source.id;
+  applyState(button); buttons.add(new WeakRef(button));
+  button.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); });
+  button.addEventListener('click', async (event) => {
+    event.stopPropagation(); button.disabled = true;
     try {
-      const result = await services.retryContent(sourceId);
-      await reload(sourceId, result?.retriedRequests);
-      return result;
+      await platform.sourceAccess.open(source.id);
+      sourceAccessOpened();
     } catch (error) {
-      if (error.retriedRequests?.length) await reload(sourceId, error.retriedRequests);
-      throw error;
-    }
-  }
-  const retryImages = sourceId => images.retrySourceAndWait ? images.retrySourceAndWait(sourceId) : images.retrySource(sourceId);
-  return Object.freeze({
-    open: (sourceId) => adapter.openVerification(sourceId),
-    async retryImages(sourceId) { await assertClosed(sourceId); return retryImages(sourceId); },
-    async retryContent(sourceId) {
-      await assertClosed(sourceId);
-      if (!services.canRetryContent(sourceId)) throw new Error('No failed source request to retry.');
-      return retryContent(sourceId);
-    },
-    async resume(sourceId, manual) {
-      await assertClosed(sourceId);
-      // Each failed media request remains independent of content recovery. One
-      // continued challenge cannot prevent another page/cover from resuming.
-      const results = await Promise.allSettled([
-        (async () => {
-          if (services.canRetryContent(sourceId)) return retryContent(sourceId);
-          if (manual) return services.checkSourceAccess(sourceId);
-        })(),
-        (async () => retryImages(sourceId))(),
-      ]);
-      const failures = results.filter(result => result.status === 'rejected');
-      if (failures.length) throw new Error(failures.map(result => result.reason?.message || result.reason).join('; '));
-    },
+      button.title = String(error.message || error);
+      window.dispatchEvent(new CustomEvent(OPEN_FAILED, { detail: button.title }));
+    } finally { applyState(button); }
   });
+  return button;
+}
+
+// A recovered background request must never navigate away from current reading.
+export function reloadRecoveredSource(router, sourceId, requests = []) {
+  if (globalThis.window) {
+    const event = new CustomEvent('nyora:source-content-recovered', { cancelable: true, detail: { sourceId, requests } });
+    window.dispatchEvent(event);
+    if (event.defaultPrevented) return;
+  }
+  const route = router.current();
+  const params = route.params || {};
+  const relevant = requests.some(({ operation, params: request }) => {
+    if (operation === 'content.globalSearch') return route.name === 'search' && String(params.q || '').trim() === request.q;
+    if (request.id !== sourceId || params.sid !== sourceId && params.source !== sourceId) return false;
+    if (route.name === 'explore') return ['content.popular', 'content.latest', 'content.search', 'sources.filters'].includes(operation);
+    if (route.name === 'details') return operation === 'content.details' && params.url === request.url;
+    if (route.name === 'reader') return operation === 'content.pages' && params.chapterUrl === request.url;
+    return false;
+  });
+  if (relevant) router.navigate(route.name, route.params);
 }
 
 export function createVerificationResumer(resume, changed = () => {}) {
@@ -97,8 +140,9 @@ export function createVerificationNoticeState() {
   });
 }
 
-export function mountServiceStatus(adapter, services, reload, { router, toast = () => {} } = {}) {
-  const actions = createVerificationActions(adapter, services, nativeImageRetries, reload);
+// The source access notice above #view: one row per source that needs a check, or a group when
+// several do. access is platform.sourceAccess; reload re-renders what a recovery retried.
+export function mountSourceStatus(access, { router, toast = () => {}, reload = (sourceId, requests) => reloadRecoveredSource(router, sourceId, requests) } = {}) {
   const notice = document.createElement('section');
   notice.id = 'desktop-source-status'; notice.hidden = true;
   notice.setAttribute('aria-label', 'Source access');
@@ -109,7 +153,7 @@ export function mountServiceStatus(adapter, services, reload, { router, toast = 
   if (view?.parentNode) view.parentNode.insertBefore(notice, view); else document.body.append(notice);
   let refreshing = false, refreshAgain = false, active = true, renderedSignature, entries = [], expanded = false, renderedRoute, failedStatus = false;
   const visibility = createVerificationNoticeState();
-  const resumer = createVerificationResumer(actions.resume, () => { if (active) refresh(); });
+  const resumer = createVerificationResumer((sourceId, manual) => access.resume(sourceId, manual, reload), () => { if (active) refresh(); });
   const routeContext = () => ({ ...(router?.current() || { name: document.body.dataset.route, params: {} }), catalog: !!document.querySelector('.modal-backdrop.open .ext-row, .modal-backdrop.open .source-row') });
   function dismiss(rows) {
     visibility.dismiss(rows); render();
@@ -130,7 +174,7 @@ export function mountServiceStatus(adapter, services, reload, { router, toast = 
       const state = resumer.status(entry.sourceId, entry.verificationId);
       const row = document.createElement('div'); row.className = 'desktop-source-row'; row.dataset.sourceId = entry.sourceId;
       const status = document.createElement('p'); status.className = 'desktop-source-message'; status.setAttribute('role', 'status');
-      const name = services.snapshot().catalog?.find(source => source.id === entry.sourceId)?.name || entry.sourceId;
+      const name = access.sourceName?.(entry.sourceId) || entry.sourceId;
       const checking = state?.state === 'checking';
       const message = entry.cookies?.state === 'saving' ? 'Saving your session…' : checking ? 'Checking source access…'
         : entry.phase === 'verification-opened' ? (entry.manual ? 'Website open.' : 'Complete the check in the website window.')
@@ -141,7 +185,7 @@ export function mountServiceStatus(adapter, services, reload, { router, toast = 
       const open = document.createElement('button'); open.type = 'button'; open.className = 'btn btn-sm'; open.textContent = action.label; open.disabled = action.disabled; open.title = verificationInstructions;
       open.onclick = async () => {
         open.disabled = true;
-        try { await actions.open(entry.sourceId); await refresh(); }
+        try { await access.open(entry.sourceId); await refresh(); }
         catch { toast('Could not open this source website. Please try again.'); open.disabled = false; }
       };
       if (entry.phase === 'retry-required' && !checking && entry.cookies?.state !== 'saving') {
@@ -177,7 +221,7 @@ export function mountServiceStatus(adapter, services, reload, { router, toast = 
     if (refreshing) { refreshAgain = true; return; }
     refreshing = true;
     try {
-      entries = await adapter.verificationStatus();
+      entries = await access.status();
       failedStatus = false;
       // Observe starts recovery but doesn't block rendering Checking or polling.
       void resumer.observe(entries);
@@ -187,12 +231,14 @@ export function mountServiceStatus(adapter, services, reload, { router, toast = 
     } catch { if (!failedStatus) toast('Could not check source access. Please try again.'); failedStatus = true; }
     finally { refreshing = false; if (refreshAgain) { refreshAgain = false; refresh(); } }
   }
-  for (const name of ['nyora:native-request-failed', 'nyora:native-image-failed']) window.addEventListener(name, refresh);
-  window.addEventListener('nyora:verification-error', () => { toast('Could not open this source website. Please try again.'); });
+  const unsubscribeAccess = access.subscribe?.(refresh);
+  const opened = () => refresh(), failedOpen = () => { toast('Could not open this source website. Please try again.'); };
+  window.addEventListener(OPENED, opened);
+  window.addEventListener(OPEN_FAILED, failedOpen);
   window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   const timer = setInterval(() => { if (!document.hidden) refresh(); }, 750);
   const unsubscribe = router?.onChange(render);
-  window.addEventListener('pagehide', () => { active = false; clearInterval(timer); unsubscribe?.(); }, { once: true });
+  window.addEventListener('pagehide', () => { active = false; clearInterval(timer); unsubscribe?.(); unsubscribeAccess?.(); window.removeEventListener(OPENED, opened); window.removeEventListener(OPEN_FAILED, failedOpen); }, { once: true });
   refresh();
 }

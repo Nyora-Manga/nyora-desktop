@@ -1,14 +1,8 @@
 import './frontend-shared-modules.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { parse } from 'acorn';
 import { createImageRetries } from '../frontend/native-images.js';
-import { createVerificationActions } from '../frontend/service-status.js';
-import * as status from '../frontend/service-status.js';
-import { verificationAction } from '../frontend/source-verification.js';
-import { webRoot } from '../scripts/build-frontend.mjs';
+import { createVerificationActions, createSourceAccess } from '../frontend/native-source-access.js';
 
 const origin = 'http://127.0.0.1:31420';
 function media(sourceId, name) {
@@ -65,70 +59,6 @@ test('verification actions do not retry while open, never infer solved from clos
   assert.deepEqual(calls.slice(2), [['read', 'data:ATSUMOE'], ['reload']]);
 });
 
-test('shared Explore exposes the desktop verification control for catalog, picker and active browse without filtering CF rows', async () => {
-  const result = await readFile(resolve(webRoot, 'web/screens/explore.js'), 'utf8');
-  parse(result, { ecmaVersion: 'latest', sourceType: 'module' });
-  assert.match(result, /verifyButton\(e\)/);
-  assert.equal((result.match(/verifyButton\(src\)/g) || []).length, 2);
-  assert.match(result, /return platform\.sourceVerification \? platform\.sourceVerification\(source\) : null;/);
-  assert.match(result, /platform\.sourceVerification\n\s+\? 'Use Verify source to check access\. Complete any check, then close the window\. Nyora will check the source automatically\.'/);
-  const { platform } = await import('../frontend/platform.js');
-  const { sourceVerificationButton } = await import('../frontend/source-verification.js');
-  assert.equal(platform.sourceVerification, sourceVerificationButton);
-});
-
-test('automatic resume claims each closed verification ID once, including a missed open poll, and waits for saving', async () => {
-  assert.equal(typeof status.createVerificationResumer, 'function');
-  const calls = [];
-  const resumer = status.createVerificationResumer(async (sourceId, manual) => { calls.push([sourceId, manual]); });
-  const entry = { sourceId: 'data:ATSUMOE', phase: 'retry-required', verificationId: 'first-open', manual: false, cookies: { state: 'saving' } };
-  await resumer.observe([entry]); assert.deepEqual(calls, []);
-  entry.cookies.state = 'saved';
-  await Promise.all([resumer.observe([entry]), resumer.observe([entry])]);
-  assert.deepEqual(calls, [['data:ATSUMOE', false]]);
-  await resumer.observe([{ ...entry, phase: 'verification-required' }, entry]);
-  assert.equal(calls.length, 1, 'continued challenge cannot loop');
-  await resumer.observe([{ ...entry, verificationId: 'second-open', manual: true, cookies: { state: 'failed' } }]);
-  assert.deepEqual(calls.at(-1), ['data:ATSUMOE', true], 'in-memory access can resume with persistence warning');
-});
-
-test('automatic resume failure is retained once per close and never opens another window', async () => {
-  assert.equal(typeof status.createVerificationResumer, 'function');
-  let count = 0;
-  const resumer = status.createVerificationResumer(async () => { count++; throw new Error('Still needs verification'); });
-  const entry = { sourceId: 'data:ATSUMOE', phase: 'retry-required', verificationId: 'failed-open' };
-  await resumer.observe([entry]); await resumer.observe([entry]);
-  assert.equal(count, 1);
-  assert.equal(resumer.status(entry.sourceId, entry.verificationId).state, 'failed');
-});
-
-test('closed network/read failure offers an explicit retry rather than claiming another verification is required', async () => {
-  assert.deepEqual(verificationAction({ phase: 'retry-required', manual: false }, { state: 'failed' }), { label: 'Open website', disabled: false });
-  assert.deepEqual(verificationAction({ phase: 'verification-required', manual: false }), { label: 'Verify source', disabled: false });
-  let count = 0, resolve;
-  const resumer = status.createVerificationResumer(() => { count++; return new Promise(done => { resolve = done; }); });
-  const entry = { sourceId: 'data:ATSUMOE', phase: 'retry-required', verificationId: 'network-failure' };
-  assert.equal(typeof resumer.retry, 'function');
-  const retry = resumer.retry(entry);
-  await Promise.resolve(); assert.equal(resumer.status(entry.sourceId, entry.verificationId).state, 'checking');
-  const duplicate = resumer.retry(entry); await Promise.resolve(); assert.equal(count, 1);
-  resolve(); await Promise.all([retry, duplicate]);
-});
-
-test('new close cycle waits for an older resume without consuming or losing the new verification ID', async () => {
-  let finish;
-  const calls = [];
-  const resumer = status.createVerificationResumer(async id => { calls.push(id); if (calls.length === 1) await new Promise(done => { finish = done; }); });
-  const entry = { sourceId: 'data:ATSUMOE', phase: 'retry-required', verificationId: 'old-close' };
-  const first = resumer.observe([entry]); await Promise.resolve();
-  try {
-    await resumer.observe([{ ...entry, verificationId: 'new-close' }]);
-    assert.equal(calls.length, 1, 'another cycle must not share or race an older pending request');
-  } finally { finish(); await first; }
-  await resumer.observe([{ ...entry, verificationId: 'new-close' }]);
-  assert.equal(calls.length, 2, 'new cycle must remain unconsumed until its actual retry');
-});
-
 test('resume independently awaits failed media despite partial read failure and reloads only successful exact operations', async () => {
   const calls = [];
   const retriedRequests = [{ operation: 'content.details', params: { id: 'data:ATSUMOE', url: 'opaque-title' } }];
@@ -148,19 +78,16 @@ test('proactive closed website checks access once without a failed request and w
   assert.deepEqual(calls, [['check', 'data:ATSUMOE'], ['media', 'data:ATSUMOE']]);
 });
 
-test('Explore resumes matching failed SEARCH in place and ignores stale recovery without resetting mode/query/results', async () => {
-  const result = await readFile(resolve(webRoot, 'web/screens/explore.js'), 'utf8');
-  const start = result.indexOf('  _onSourceContentRecovered = ');
-  const end = result.indexOf("  window.addEventListener('nyora:source-content-recovered'", start);
-  assert(start >= 0 && end > start, 'Explore needs a checked recovery handler');
-  const calls = [];
-  const state = { screen: 'browse', mode: 'SEARCH', query: 'fixture query', page: 2, browseRequestPage: 2, browseFilters: [], browseError: 'Verification required', browseLoading: false, entries: [{ id: 'existing-page' }] };
-  const root = { isConnected: true }, sourceId = 'data:ATSUMOE';
-  const handler = Function('root', 'router', 'state', 'store', 'loadBrowse', `let _onSourceContentRecovered; ${result.slice(start, end)} return _onSourceContentRecovered;`)(root, { current: () => ({ name: 'explore' }) }, state, { source: { id: sourceId } }, (...args) => calls.push(args));
-  const event = (operation = 'content.search', params = { id: sourceId, q: 'fixture query', page: 2 }) => ({ detail: { sourceId, requests: [{ operation, params }] }, prevented: false, preventDefault() { this.prevented = true; } });
-  const matching = event(); handler(matching); assert(matching.prevented); assert.deepEqual(calls, [[2, true]]);
-  const stale = event('content.popular', { id: sourceId, page: 1 }); handler(stale); assert(stale.prevented); assert.equal(calls.length, 1);
-  const otherQuery = event('content.search', { id: sourceId, q: 'old query', page: 2 }); handler(otherQuery); assert(otherQuery.prevented); assert.equal(calls.length, 1);
-  assert.equal(state.mode, 'SEARCH'); assert.equal(state.query, 'fixture query'); assert.deepEqual(state.entries, [{ id: 'existing-page' }]);
-  root.isConnected = false; const disposed = event(); handler(disposed); assert.equal(disposed.prevented, false);
+test('the desktop platform hands nyora-web its native source access', async () => {
+  const { platform } = await import('../frontend/platform.js');
+  for (const name of ['status', 'open', 'resume', 'subscribe', 'sourceName']) assert.equal(typeof platform.sourceAccess[name], 'function', name);
+  const opened = [];
+  const access = createSourceAccess({ verificationStatus: async () => [{ sourceId: 'data:A', phase: 'retry-required' }], openVerification: async (id) => opened.push(id) },
+    { snapshot: () => ({ catalog: [{ id: 'data:A', name: 'Alpha' }] }), canRetryContent: () => false, checkSourceAccess: async () => {} }, { retrySource: () => 0 });
+  assert.deepEqual(await access.status(), [{ sourceId: 'data:A', phase: 'retry-required' }]);
+  await access.open('data:A'); assert.deepEqual(opened, ['data:A']);
+  assert.equal(access.sourceName('data:A'), 'Alpha');
+  const reloads = [];
+  await access.resume('data:A', true, (...args) => reloads.push(args));
+  assert.deepEqual(reloads, [], 'a proactive check reloads nothing');
 });

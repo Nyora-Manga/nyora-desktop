@@ -11,6 +11,11 @@ export function readPrefs() {
 
 export function writePrefs() {}
 
+// Settings shows Reset all settings only for browser storage.
+export function resetPrefs() {
+  throw new Error('Preferences live in the native store.');
+}
+
 export function commitPrefs(patch) {
   return nativeServices.saveUiPreferences(patch);
 }

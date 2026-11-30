@@ -38,7 +38,7 @@ test('shared queue controls reach the native engine through the desktop platform
   // frontend/platform.js imports bundle-only aliases, so check its binding and run the bound function.
   const {readFile}=await import('node:fs/promises');
   const platformSource=await readFile(new URL('../frontend/platform.js',import.meta.url),'utf8');
-  assert.match(platformSource,/^import \{ desktopMutation \} from '\.\/native-services\.js';$/m);
+  assert.match(platformSource,/^import \{[^}]*\bdesktopMutation\b[^}]*\} from '\.\/native-services\.js';$/m);
   assert.match(platformSource,/^ {2}mutate: desktopMutation,$/m);
   const {desktopMutation}=await import('../frontend/native-services.js');
   const events=[],previous=globalThis.dispatchEvent;

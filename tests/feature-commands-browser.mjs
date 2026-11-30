@@ -35,10 +35,16 @@ export async function checkDesktopCommands(page, base) {
   dialog = page.getByRole('dialog', { name: 'Search', exact: true });
   await dialog.waitFor({ state: 'visible' });
   input = dialog.getByRole('combobox');
-  await input.fill('unrecognized https://example.invalid');
+  await input.fill('unrecognized manga title');
   assert.equal(await dialog.getByRole('option').count(), 0);
+  // With no matching action, Enter searches manga for the query.
   await input.press('Enter');
-  assert.ok(page.url().endsWith('#/history'), 'arbitrary query does not navigate or invoke services');
+  await page.waitForURL(url => url.origin === base && url.hash.startsWith('#/search') && new URLSearchParams(url.hash.split('?')[1]).get('q') === 'unrecognized manga title');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  await page.keyboard.press(`${modifier}+k`);
+  dialog = page.getByRole('dialog', { name: 'Search', exact: true });
+  await dialog.waitFor({ state: 'visible' });
+  input = dialog.getByRole('combobox');
   await input.fill('keyboard');
   await input.press('Enter');
   await page.getByRole('dialog', { name: 'Keyboard shortcuts', exact: true }).waitFor({ state: 'visible' });

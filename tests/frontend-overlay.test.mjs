@@ -19,7 +19,7 @@ test('desktop adapter invokes the agreed contract and reports missing native run
   assert.equal(createDesktopAdapter({ invoke() {} }).nativeAvailable, false);
 });
 
-test('desktop platform keeps its own title, start screen, community links and wording', async () => {
+test('desktop platform keeps its own title, start screen and wording', async () => {
   const { platform } = await import('../frontend/platform.js');
   assert.equal(platform.appTitle, 'Nyora');
   assert.equal(platform.startRoute, 'library');
@@ -30,52 +30,57 @@ test('desktop platform keeps its own title, start screen, community links and wo
   assert.match(platform.copy.aiEndpointInfo, /OpenAI-compatible\/Anthropic API base/);
 });
 
-test('build substitutes startup sync, install prompt, service worker and browser welcome without changing shared source', async () => {
+test('the build bundles nyora-web unchanged: no shared file is overwritten, stubbed or deleted', async () => {
   const build = await readFile(new URL('../scripts/build-frontend.mjs', import.meta.url), 'utf8');
-  assert.match(build, /writeFile\(resolve\(stagedWeb, 'core\/pwa\.js'\), 'export function setupInstallPrompt\(\) \{\}\\nexport function registerServiceWorker\(\) \{\}\\nexport function scheduleStoragePersistence\(\) \{\}\\n'\)/);
-  assert.match(build, /writeFile\(resolve\(stagedWeb, 'core\/migrations\.js'\), 'export async function runMigrations\(\) \{\}\\nexport function scheduleMigrations\(\) \{\}\\n'\)/);
-  assert.match(build, /writeFile\(resolve\(stagedWeb, 'screens\/welcome\.js'\), 'export function shouldShowWelcome\(\) \{ return false; \}/);
-  assert.match(build, /writeFile\(resolve\(stagedWeb, 'core\/auto-sync\.js'\), 'export function initAutoSync\(\) \{\}\\n'\)/);
-  assert.match(build, /'screens\/settings-sections\.js': 'native-settings-sections\.js'/);
-  assert.match(build, /'core\/translate\/overlay\.js': 'translation\/overlay\.js'/);
+  // Nothing writes into or removes from the staged web; behaviour differences are platform seams.
+  assert.doesNotMatch(build, /writeFile\(resolve\(stagedWeb|copyFile\([^)]*stagedWeb|rm\(resolve\(stagedWeb/);
+  assert.doesNotMatch(build, /native-settings-sections|translation\/overlay|desktop\.js|frontend\/index\.html|sync-disabled/);
+  // web/host.js is the entry; it boots the platform before the app's modules evaluate.
+  assert.match(build, /entryPoints: \[resolve\(stagedWeb, 'host\.js'\)\]/);
+  const host = await readFile(resolve(webRoot, 'web/host.js'), 'utf8');
+  assert.match(host, /platform\.boot\(\)/);
+  assert.match(host, /await import\('\.\/app\.js'\);/);
+  // The web's startup work runs only with its capability, which the desktop turns off.
   const app = await readFile(resolve(webRoot, 'web/app.js'), 'utf8');
-  for (const name of ['setupInstallPrompt', 'registerServiceWorker', 'scheduleStoragePersistence']) assert.match(app, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from './core/pwa\\.js'`));
-  assert.match(app, /import \{ shouldShowWelcome, showWelcome \} from '\.\/screens\/welcome\.js'/);
+  for (const [capability, call] of [['pwa', 'setupInstallPrompt()'], ['pwa', 'registerServiceWorker()'], ['pwa', 'scheduleStoragePersistence()'], ['migrations', 'scheduleMigrations()'], ['autoSync', 'initAutoSync()']]) {
+    assert(app.includes(`if (capabilities.${capability}) ${call};`), call);
+  }
+  assert.match(app, /if \(capabilities\.welcome && shouldShowWelcome\(\)\)/);
+  assert.match(app, /if \(capabilities\.changelog && shouldShowChangelog\(\)\)/);
+  const { platform } = await import('../frontend/platform.js');
+  assert.deepEqual(Object.values(platform.capabilities), Object.keys(platform.capabilities).map(() => false));
 });
 
-test('native settings sections route cloud account through native sync and strip browser backup/PWA paths', async () => {
-  const sections = await readFile(new URL('../frontend/native-settings-sections.js', import.meta.url), 'utf8');
-  for (const forbidden of ['library.exportData()', 'library.importData(', 'sync.signInAndFetch(', 'sync.registerAndMigrate(', 'navigator.serviceWorker', 'localStorage']) assert(!sections.includes(forbidden), forbidden);
-  assert.match(sections, /Merge and sync/); assert.match(sections, /sync.signIn\(email/);
-  assert.match(sections, /sync: \{ sub: 'Account and library sync', build: buildSync \}/);
-  assert.match(sections, /backup: \{ sub: 'Portable backup and local data', build: buildBackupData \}/);
-  const shared = await readFile(resolve(webRoot, 'web/screens/settings-sections.js'), 'utf8');
-  const names = (source) => [...source.matchAll(/^ {2}(\w+): \{ sub:/gm)].map((match) => match[1]);
-  assert.deepEqual(names(sections), names(shared));
+test('the build replaces only platform.js and the native bridge modules', async () => {
+  const { nativeBridge } = await import('../scripts/native-bridge.mjs');
+  assert.deepEqual(Object.keys(nativeBridge).sort(), ['core/api.js', 'core/device-storage.js', 'core/downloads.js', 'core/library.js', 'core/local-reader.js', 'core/platform.js',
+    'core/prefs-storage.js', 'core/source-identity.js', 'core/source-preferences.js', 'core/sync.js', 'core/tracking.js', 'desktop/browser-services.js']);
+  for (const [shared, native] of Object.entries(nativeBridge)) {
+    await readFile(resolve(webRoot, 'web', shared), 'utf8');
+    assert.match(native, /^(platform|native-[a-z-]+)\.js$/, native);
+    await readFile(new URL(`../frontend/${native}`, import.meta.url), 'utf8');
+  }
 });
 
-test('desktop HTML delegates boot to desktop entry, removes migration/PWA claims and keeps the shared shell', async () => {
-  const html = await readFile(new URL('../frontend/index.html', import.meta.url), 'utf8');
-  assert.match(html, /src="\/desktop.js"/);
-  // The web's own stylesheets, in its order: shared design, desktop composition, Glass layout.
-  assert.match(html, /<link rel="stylesheet" href="\/styles.css" \/>\s*<link rel="stylesheet" href="\/desktop.css" \/>\s*<link rel="stylesheet" href="\/ios.css" \/>/);
-  assert.equal((html.match(/rel="stylesheet"/g) || []).length, 3, 'the desktop adds no stylesheet of its own');
-  assert.match(html, /<button id="desktop-dismiss-community" type="button"/);
-  for (const forbidden of ['src="/boot/migrate.js"', 'src="/boot/theme.js"', 'rel="manifest"', 'application/ld+json', 'src="/app.js', 'offline-capable PWA', 'fonts.googleapis.com']) assert(!html.includes(forbidden), forbidden);
-  // The shared screens find their mount points by id; a new one in nyora-web's shell must reach the desktop page.
-  const shared = await readFile(resolve(webRoot, 'web/index.html'), 'utf8');
-  const shell = (source) => new Set([...source.slice(source.indexOf('<body')).matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
-  const desktop = shell(html);
-  for (const id of shell(shared)) if (id !== 'seo-intro') assert(desktop.has(id), `desktop index.html lacks #${id}`);
+test('the desktop serves nyora-web index.html, without a manifest, service worker or deployment files', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const dist = new URL('../dist/', import.meta.url);
+  const html = await readFile(new URL('index.html', dist), 'utf8');
+  assert.equal(html, await readFile(resolve(webRoot, 'web/index.html'), 'utf8'), 'the page is the web page');
+  assert.match(html, /src="\/app\.js\?v=\d+"/);
+  assert.match(html, /src="\/boot\/splash\.js"/, 'the Electron CSP allows no inline script');
+  const host = await readFile(resolve(webRoot, 'web/host.js'), 'utf8');
+  assert.match(host, /if \(!platform\.capabilities\.pwa\) document\.querySelector\('link\[rel="manifest"\]'\)\?\.remove\(\);/);
+  const shipped = await readdir(dist);
+  for (const file of ['sw.js', '_headers', '_redirects', 'robots.txt', 'sitemap.xml', 'llms.txt']) assert(!shipped.includes(file), file);
 });
 
-test('disabled sync cannot read a browser session or perform an upload', async () => {
-  const sync = await import('../frontend/sync-disabled.js');
-  assert.equal(sync.status().isAuthenticated, false);
-  assert.equal(sync.SYNC_CONFIG.syncUrl, '');
-  await assert.rejects(sync.signIn('synthetic@example.org', 'fake'), /disabled/);
-  await assert.rejects(sync.syncNow(), /disabled/);
-  await assert.rejects(sync.restoreFromCloud(), /disabled/);
+test('native sync is the cloud account: browser sessions never reach the desktop', async () => {
+  const sync = await import('../frontend/native-sync.js');
+  for (const name of ['status', 'signIn', 'register', 'signInAndFetch', 'registerAndMigrate', 'syncNow', 'refreshStatus', 'hasLocalData', 'signOut']) assert.equal(typeof sync[name], 'function', name);
+  assert.equal(sync.signInAndFetch, sync.signIn);
+  assert.equal(sync.registerAndMigrate, sync.register);
+  assert.doesNotMatch(await readFile(new URL('../frontend/native-sync.js', import.meta.url), 'utf8'), /localStorage|indexedDB|fetch\(/);
 });
 
 test('two desktop reader retries replace _r while preserving issued media authority and headers', async () => {
@@ -107,7 +112,9 @@ test('two desktop reader retries replace _r while preserving issued media author
 
 test('the build swaps browser storage for native preferences and session memory', async () => {
   const build = await readFile(new URL('../scripts/build-frontend.mjs', import.meta.url), 'utf8');
-  assert.match(build, /'device-storage\.js': 'native-device-storage\.js', 'prefs-storage\.js': 'native-prefs-storage\.js'/);
+  const { nativeBridge } = await import('../scripts/native-bridge.mjs');
+  assert.equal(nativeBridge['core/device-storage.js'], 'native-device-storage.js');
+  assert.equal(nativeBridge['core/prefs-storage.js'], 'native-prefs-storage.js');
   assert.doesNotMatch(build, /native-service-overlay|overlayNative/);
   const prefs = await import('../frontend/native-prefs-storage.js');
   assert.deepEqual(prefs.prefDefaults, { darkStyle: 'SOFT' });

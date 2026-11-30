@@ -22,7 +22,9 @@ let child,browser;
 await mkdir(output,{recursive:true});
 try {
   await cp(join(input,'original.jpg'),join(assets,'sample.jpg'));
-  await cp(join(project,'frontend/translation/overlay.js'),join(assets,'layout-overlay.js'));
+  // nyora-web's overlay letters into bubble interiors when blocks carry them; the baseline gets none.
+  await cp(join(project,'vendor/web/web/core/translate/overlay.js'),join(assets,'layout-overlay.js'));
+  await cp(join(project,'vendor/web/web/core/translate/perspective.js'),join(assets,'perspective.js'));
   await cp(join(project,'vendor/web/web/core/translate/bubble-layout.js'),join(assets,'bubble-layout.js'));
   await cp(join(project,'vendor/web/web/core/translate/overlay.js'),join(assets,'baseline-overlay.js'));
   await writeFile(join(assets,'layout-worker.js'),`import {addBubbleLayouts} from './bubble-layout.js';onmessage=async({data:{bitmap,blocks}})=>{const start=performance.now();const c=new OffscreenCanvas(bitmap.width,bitmap.height);const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0);bitmap.close();postMessage({blocks:addBubbleLayouts(ctx,blocks,c.width,c.height),geometryMs:performance.now()-start});};`);

@@ -7,8 +7,8 @@ import './frontend-shared-modules.mjs';
 // The shared Library screen with the desktop's platform hooks, as the desktop bundle resolves it.
 const tools = await import('../vendor/web/web/desktop/library-tools.js');
 const { platform: desktopPlatform } = await import('../frontend/platform.js');
-// The modules the desktop build swaps in for web/desktop/browser-services.js and library-presentation.js.
-const presentation = await import('../frontend/library-presentation.js');
+// nyora-web's Library resume card, on the native bridge.
+const presentation = await import('../vendor/web/web/desktop/library-presentation.js');
 const original = await readFile(new URL('../vendor/web/web/screens/library.js', import.meta.url), 'utf8');
 const source = original;
 const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });

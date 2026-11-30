@@ -286,8 +286,8 @@ function unawaitedWrites(source, label) {
 
 test('shared screens await every durable write and route native-failable ones through platform.mutate', async () => {
   const { readdir } = await import('node:fs/promises');
-  // Whole modules the desktop replaces are not part of its bundle.
-  const replaced = new Set(['screens/settings-sections.js', 'screens/welcome.js', 'screens/local.js']);
+  // The first-run welcome never runs on the desktop (platform.capabilities.welcome is false).
+  const replaced = new Set(['screens/welcome.js']);
   const files = ['app.js', 'core/ui.js', ...(await readdir(`${webRoot}/web/screens`, { recursive: true })).filter((file) => file.endsWith('.js')).map((file) => `screens/${file}`)].filter((file) => !replaced.has(file));
   const missing = [];
   for (const file of files) missing.push(...unawaitedWrites(await readFile(`${webRoot}/web/${file}`, 'utf8'), file));

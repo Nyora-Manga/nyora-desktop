@@ -165,7 +165,7 @@ try {
       await page.getByRole('button', { name: 'Retry native connection' }).click();
       await page.getByRole('heading', { name: 'Native data unavailable' }).waitFor();
       assert.equal(await page.locator('#sidebar [data-route="library"]').count(), 0);
-      assert.equal(await page.locator('.desktop-community-links').isVisible(),false,'community links stay hidden before native preferences hydrate');
+      assert.equal(await page.locator('.desktop-community-links').count(),0,'the desktop header has no community links');
     } else {
       await page.locator('#sidebar [data-route="library"]').waitFor();
       await checkReadingRoom(page, base);
@@ -194,7 +194,7 @@ try {
       await page.goto(`${base}/#/library`);
       assert.equal(await page.locator('#sidebar #desktop-runtime').count(),0);
       assert.equal(await page.locator('#sidebar .nav-item-community').count(),0,'Discord is not duplicated in navigation');
-      assert.equal(await page.locator('.desktop-community-links').isVisible(),false,'community links belong in About, not the desktop header');
+      assert.equal(await page.locator('.desktop-community-links').count(),0,'community links belong in About, not the desktop header');
       await page.locator('#sidebar [data-route="settings"]').click();
       await page.goto(`${base}/#/settings?s=appearance`);
       assert.equal(await page.getByText('Community links',{exact:true}).count(),0,'obsolete header visibility control is removed');
@@ -271,7 +271,7 @@ try {
       await page.evaluate(() => { window.__verificationSource = 'data:ATSUMOE'; window.__manual = false; });
       await page.goto(`${base}/#/explore?source=data%3AATSUMOE`);
       await page.locator('.browse-head').getByRole('button', { name: 'Open website', exact: true }).waitFor();
-      for (const [route, heading] of [['settings?s=sync', 'Cloud Sync'], ['settings?s=backup', 'Portable backup'], ['settings?s=downloads', 'Downloads'], ['settings?s=tracking', 'Tracking'], ['local', 'Local'], ['downloads', 'Downloads']]) {
+      for (const [route, heading] of [['settings?s=sync', 'Cloud Sync'], ['settings?s=backup', 'Backup'], ['settings?s=downloads', 'Downloads'], ['settings?s=tracking', 'Tracking'], ['local', 'Local files'], ['downloads', 'Downloads']]) {
         await page.goto(`${base}/#/${route}`); await page.getByRole('heading', { name: heading, exact: true }).first().waitFor();
       }
       await page.emulateMedia({reducedMotion:'reduce'});

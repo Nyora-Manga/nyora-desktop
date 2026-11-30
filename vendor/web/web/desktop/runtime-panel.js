@@ -1,4 +1,8 @@
-export function mountRuntimePanel(adapter, host) {
+// Settings → Advanced on a host with its own runtime (platform.runtime): its identity, and the
+// website session for each source, which the reader can open or reset.
+import { sourceAccessOpened } from './source-status.js';
+
+export function mountRuntimePanel(runtime, host) {
   const node = (tag, text) => {
     const element = document.createElement(tag);
     if (tag === 'button') element.className = 'btn btn-sm';
@@ -25,7 +29,7 @@ export function mountRuntimePanel(adapter, host) {
   form.className = 'desktop-runtime-form';
   const sourceLabel = node('label', 'Source');
   const source = node('select'); source.className='input';source.required=true;source.setAttribute('aria-label','Source');
-  for(const entry of globalThis.NYORA_SERVICES.sources.snapshot().catalog){const option=node('option',entry.name);option.value=entry.id;source.append(option);}
+  for(const entry of runtime.sources()){const option=node('option',entry.name);option.value=entry.id;source.append(option);}
   sourceLabel.append(source);
   const open = node('button', 'Open website');
   open.type = 'submit';
@@ -46,7 +50,7 @@ export function mountRuntimePanel(adapter, host) {
     finally { refresh.disabled = false; open.disabled = reset.disabled = !available; }
   };
   const refreshStatus = () => run(async () => {
-    const result = await adapter.runtimeStatus();
+    const result = await runtime.status();
     identity.textContent = JSON.stringify(result, null, 2);
     available = result.verificationAvailable === true;
     status.textContent = result.runtime === 'electron'
@@ -58,15 +62,15 @@ export function mountRuntimePanel(adapter, host) {
     event.preventDefault();
     if (!available || !form.reportValidity()) return;
     run(async () => {
-      await adapter.openVerification(source.value);
+      await runtime.openVerification(source.value);
       status.textContent = 'Website opened. Complete any check, then close the window.';
-      window.dispatchEvent(new CustomEvent('nyora:native-request-failed'));
+      sourceAccessOpened();
     });
   });
   reset.addEventListener('click', () => {
     if (!available || !source.reportValidity()) return;
     run(async () => {
-      const result = await adapter.resetSourceSession(source.value.trim());
+      const result = await runtime.resetSourceSession(source.value.trim());
       status.textContent = result.reset === true ? 'Source session reset.' : 'Session reset was not confirmed.';
     });
   });
