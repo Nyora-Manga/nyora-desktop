@@ -36,15 +36,20 @@ class AniListScrobbler(
 		get() = "${AniList.OAUTH_AUTHORIZE_URL}?client_id=${service.clientId}" +
 			"&redirect_uri=${enc(redirectUri)}&response_type=code"
 
+	override val isOAuthAvailable: Boolean
+		get() = service.isOAuthConfigured
+
 	override suspend fun authorize(code: String?): ScrobblerUser {
 		// AniList's registered client (46413) is confidential — it issues a secret
 		// and rejects the implicit grant with "unsupported_grant_type" — so this is
 		// the authorization-code grant: exchange the `code` delivered by the
 		// nyora:// deep link (or refresh) for tokens using the client id + secret.
+		// The secret comes from configuration; without it there is no sign-in.
+		val secret = service.clientSecret ?: throw ScrobblerUnconfiguredException(service)
 		val body = if (code != null) {
 			formBody(
 				"client_id" to service.clientId,
-				"client_secret" to service.clientSecret,
+				"client_secret" to secret,
 				"grant_type" to "authorization_code",
 				"redirect_uri" to redirectUri,
 				"code" to code,
@@ -52,7 +57,7 @@ class AniListScrobbler(
 		} else {
 			formBody(
 				"client_id" to service.clientId,
-				"client_secret" to service.clientSecret,
+				"client_secret" to secret,
 				"grant_type" to "refresh_token",
 				"refresh_token" to tokens.refreshToken,
 			)

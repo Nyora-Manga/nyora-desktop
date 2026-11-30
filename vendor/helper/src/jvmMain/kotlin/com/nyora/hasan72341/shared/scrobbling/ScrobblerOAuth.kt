@@ -54,6 +54,7 @@ object ScrobblerOAuth {
 		timeoutMillis: Long = 300_000L,
 		openBrowser: (String) -> Unit = ::openInSystemBrowser,
 	): ScrobblerUser {
+		if (!scrobbler.isOAuthAvailable) throw ScrobblerUnconfiguredException(scrobbler.service)
 		// Desktop uses the same `nyora://<slug>-auth` deep-link redirect the
 		// mobile / mac apps use — the only redirect the providers have registered.
 		// The OS URL-scheme handler (see DesktopUrlScheme) routes the callback to

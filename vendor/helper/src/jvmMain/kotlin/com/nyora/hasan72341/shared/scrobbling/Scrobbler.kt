@@ -75,6 +75,14 @@ abstract class Scrobbler(
 		get() = !tokens.accessToken.isNullOrEmpty()
 
 	/**
+	 * Whether this build can run the service's OAuth sign-in ([oauthUrl] +
+	 * [authorize]). False when a required client secret is not configured; the UI
+	 * should show the tracker as unavailable rather than start a login that fails.
+	 */
+	open val isOAuthAvailable: Boolean
+		get() = true
+
+	/**
 	 * Exchange an authorization [code] (or refresh, when null) for tokens and
 	 * return the signed-in user.
 	 */

@@ -117,10 +117,20 @@ class TrackerContractClientTest {
         )
         val scrobbler = AniListScrobbler(InMemoryScrobblerTokenStore(), http.client())
         assertTrue(scrobbler.oauthUrl.startsWith(AniList.OAUTH_AUTHORIZE_URL + "?client_id="))
-        scrobbler.authorize("code")
+        withAniListSecret("fixture-secret") { scrobbler.authorize("code") }
         assertEquals(AniList.OAUTH_TOKEN_URL, http.calls[0].url)
         assertTrue("grant_type=authorization_code" in http.calls[0].body)
+        assertTrue("client_secret=fixture-secret" in http.calls[0].body)
         assertEquals(AniList.VIEWER.document, http.calls[1].query())
+    }
+
+    private suspend fun <T> withAniListSecret(value: String?, block: suspend () -> T): T {
+        val key = ScrobblerService.ANILIST.secretKey!!.property
+        val previous = System.getProperty(key)
+        if (value == null) System.clearProperty(key) else System.setProperty(key, value)
+        return try { block() } finally {
+            if (previous == null) System.clearProperty(key) else System.setProperty(key, previous)
+        }
     }
 
     // ── MyAnimeList ─────────────────────────────────────────────────────────
