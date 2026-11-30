@@ -32,7 +32,7 @@ function fixture({ save = async () => {}, favourite = true, platform = desktopPl
     return node;
   };
   let contextActions, menu;
-  const deps = { platform, el, store: { cacheManga() {} }, library: { isFavourite: () => favourite, toggleFavourite: save }, toast: message => messages.push(message), applyImage() {},
+  const deps = { platform, el, store: { cacheManga() {} }, library: { isFavourite: () => favourite, toggleFavourite: save }, toast: message => messages.push(message), applyImage() {}, sourceDisplayName: raw => String(typeof raw === 'string' ? raw : raw?.title || raw?.name || raw?.id || '').replace(/^data:/, ''),
     navigator: { clipboard: { writeText: text => calls.push(['copy', text]) } },
     attachContextMenu: (node, actions) => { contextActions = actions; }, contextMenu: (items, x, y) => { menu = { items, x, y }; },
   };
@@ -70,13 +70,13 @@ test('overflow favourite action retains acknowledgement before success and repor
   let resolveSave;
   const pending = new Promise(resolve => { resolveSave = resolve; });
   const f = fixture({ save: () => pending });
-  const save = f.contextActions().find(item => item.label === 'Remove from favourites').onClick();
+  const save = f.contextActions().find(item => item.label === 'Remove from library').onClick();
   assert.deepEqual(f.messages, []);
   resolveSave(); await save;
-  assert.deepEqual(f.messages, ['Removed from favourites']);
+  assert.deepEqual(f.messages, ['Removed from library']);
   const failed = fixture({ save: async () => { throw new Error('offline'); } });
   await failed.contextActions()[1].onClick();
-  assert.deepEqual(failed.messages, ['Could not update favourites']);
+  assert.deepEqual(failed.messages, ['Couldn’t update your library']);
 });
 
 test('every host gets the Reading Room card, whatever its Settings layout', () => {

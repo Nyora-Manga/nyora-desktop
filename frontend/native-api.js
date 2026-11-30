@@ -6,6 +6,20 @@ import { requireSourceId as canonical } from './native-source-identity.js';
 import { nativeImageUrl, nativeMangaImages } from './native-images.js';
 export { nativeImageUrl, nativeMangaImages } from './native-images.js';
 export async function helperSourceId(id) { return canonical(id); }
+// Human source name for an id such as "data:weebcentral", from the native catalogue; the bare slug
+// until it has loaded. The name map is rebuilt only when the native state changes.
+let sourceNames = null;
+nativeServices.subscribe?.(() => { sourceNames = null; });
+export function sourceDisplayName(raw) {
+  const id = typeof raw === 'string' ? raw : (raw && (raw.title || raw.name || raw.id)) || '';
+  if (!id) return '';
+  const slug = String(id).replace(/^data:/, '');
+  if (!sourceNames) {
+    try { sourceNames = new Map((nativeServices.snapshot().catalog || []).filter((source) => source?.name).map((source) => [String(source.id).replace(/^data:/, '').toLowerCase(), source.name])); }
+    catch { return slug; }
+  }
+  return sourceNames.get(slug.toLowerCase()) || slug;
+}
 async function browse(operation, params) {
   const result = await nativeServices.request(operation, params);
   if (!Array.isArray(result?.entries)) throw new Error('Native browse response omitted its entries.');

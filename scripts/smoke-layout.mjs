@@ -48,7 +48,7 @@ try {
       if(name==='about')await page.evaluate(()=>{window.__phase=null;window.dispatchEvent(new Event('focus'));});
       await page.goto(`${base}/#/${route}`);
       await page.locator('#splash').waitFor({ state: 'detached' });
-      if (name === 'catalog') { await page.getByRole('button', { name: 'Source catalog', exact: true }).click(); await page.locator('.modal-backdrop.open').waitFor(); }
+      if (name === 'catalog') { await page.getByRole('button', { name: 'Source catalogue', exact: true }).click(); await page.locator('.modal-backdrop.open').waitFor(); }
       if (name === 'picker') { await page.locator('.source-select').click(); await page.locator('.modal-backdrop.open').waitFor(); }
       if (name === 'browse') await page.locator('.browse-head-actions .desktop-verify-source').waitFor();
       if (name === 'reader') {

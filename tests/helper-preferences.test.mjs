@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DevicePreferences } from '../electron/preferences.cjs';
+import { DevicePreferences, validatePatch } from '../electron/preferences.cjs';
 
 test('device preferences commit, preserve concurrent patches and survive restart', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'nyora-preferences-'));
@@ -69,4 +69,12 @@ test('changing AI provider uses its working default rather than keeping the othe
   const switched = await prefs.save({ aiProvider: 'anthropic' }); assert.equal(switched.aiEndpoint, '');
   await assert.rejects(prefs.save({ aiEndpoint: 'https://api.openai.com/v1' }), /selected provider/);
   assert.equal((await prefs.get()).aiProvider, 'anthropic');
+});
+
+test('the shared Layout choice and read-aloud settings are durable desktop preferences', () => {
+
+  for (const interfaceLayout of ['AUTO', 'STANDARD', 'IOS_GLASS']) validatePatch({ interfaceLayout });
+  assert.throws(() => validatePatch({ interfaceLayout: 'GLASS' }), /Invalid preference/);
+  validatePatch({ reader: { speech: { rate: 1.25, voiceURI: 'com.apple.voice.Samantha', continuous: false } } });
+  for (const speech of [{ rate: 9 }, { voiceURI: 3 }, { continuous: 'yes' }, { volume: 1 }, []]) assert.throws(() => validatePatch({ reader: { speech } }), /read-aloud/);
 });

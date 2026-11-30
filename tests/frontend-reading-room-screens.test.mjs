@@ -43,7 +43,7 @@ test('shared screens parse after native transforms and the desktop keeps the wid
   for (const source of Object.values(sources)) parse(source, {ecmaVersion:'latest',sourceType:'module'});
   assert.match(await readFile(new URL('../frontend/platform.js', import.meta.url), 'utf8'), /^ {2}readingRoom: true,$/m);
   assert.match(sources.explore, /export const meta = \{ title: 'Sources',/);
-  assert.match(sources.explore, /modal\(\{ title: 'Source catalog'/);
+  assert.match(sources.explore, /modal\(\{ title: 'Source catalogue'/);
   assert.match(sources.settings, /const wideLayout = \(\) => platform\.readingRoom \|\| matchMedia/);
   const nativeSections = await readFile(new URL('../frontend/native-settings-sections.js', import.meta.url), 'utf8');
   parse(nativeSections, {ecmaVersion:'latest',sourceType:'module'});

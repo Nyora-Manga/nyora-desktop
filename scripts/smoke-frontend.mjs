@@ -257,7 +257,7 @@ try {
       const calls = await page.evaluate(() => window.__desktopCalls);
       assert.deepEqual(calls.find((call) => call.command === 'openVerification').args, { sourceId: 'data:ATSUMOE', url: undefined });
       await page.goto(`${base}/#/explore`);
-      await page.getByRole('button', { name: 'Source catalog', exact: true }).click();
+      await page.getByRole('button', { name: 'Source catalogue', exact: true }).click();
       const protectedRow = page.locator('.ext-row').filter({ hasText: 'Protected catalog fixture' });
       await protectedRow.getByRole('button', { name: 'Install', exact: true }).waitFor();
       await page.evaluate(() => { window.__manual = true; });

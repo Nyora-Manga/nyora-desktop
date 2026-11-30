@@ -65,7 +65,7 @@ test('the shipped downloads screen keeps queue controls, held rows and focus ide
   assert.match(controlled,/await platform\.mutate\(operation\)/);
   // desktopMutation raises the service-error banner, so the screen does not toast the failure again.
   assert.match(controlled,/if \(!platform\.mutateReportsErrors\) toast\(/);
-  assert.match(controlled,/async \(\) => await downloads\.cancelAll\(\)/);
+  assert.match(controlled,/return await downloads\.cancelAll\(\)/);
   for(const label of ["'Resume queue' : 'Pause queue'","'Retry loading downloads'","'Queued · paused' : 'Queued'","job.errorCode !== 'SOURCE_VERIFICATION_REQUIRED'"])assert(controlled.includes(label),label);
   assert.match(source,/const held = status === 'QUEUED' && downloads\.queuePaused\(\);/);
   assert.match(source,/class: held \? 'progress queue-held' : determinate \? 'progress' : 'progress indeterminate'/);

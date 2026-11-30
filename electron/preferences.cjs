@@ -7,7 +7,7 @@ const { normalizeAiEndpoint } = require('./content-policy.cjs');
 const choices = {
   appearance: ['DARK', 'LIGHT', 'SYSTEM'], gridSize: ['S', 'M', 'L'],
   darkStyle: ['BLACK', 'SOFT'], uiScale: ['S', 'M', 'L'], searchScope: ['pinned', 'all'],
-  aiProvider: ['openai', 'anthropic'],
+  aiProvider: ['openai', 'anthropic'], interfaceLayout: ['AUTO', 'STANDARD', 'IOS_GLASS'],
 };
 const booleans = new Set(['showCardTitles', 'reduceMotion', 'navRail', 'noBlur', 'showNsfw', 'noNsfwHistory', 'incognito', 'experimental', 'aiFandom', 'exploreShowNsfw', 'onboarded', 'hideCommunityLinks']);
 const readerBooleans = new Set(['prefetch', 'colorize', 'translate', 'keepAwake', 'tapZones', 'edgeGestures', 'immersive']);
@@ -45,6 +45,12 @@ function validatePatch(patch) {
           if (!Number.isInteger(setting) || setting < 0 || setting > 10) throw new Error('Invalid scroll speed');
         } else if (name === 'webtoonWidth') {
           if (!Number.isFinite(setting) || setting < 10 || setting > 100) throw new Error('Invalid reader width');
+        } else if (name === 'speech') {
+          // Read-aloud: speed, chosen voice and whether it carries on to the next page.
+          if (!plain(setting) || Object.keys(setting).some(k => !['rate', 'voiceURI', 'continuous'].includes(k))
+            || (setting.rate !== undefined && !(Number.isFinite(setting.rate) && setting.rate >= 0.25 && setting.rate <= 4))
+            || (setting.voiceURI !== undefined && !(typeof setting.voiceURI === 'string' && setting.voiceURI.length <= 512))
+            || (setting.continuous !== undefined && typeof setting.continuous !== 'boolean')) throw new Error('Invalid read-aloud preference');
         } else if (['translateTo', 'translateFrom'].includes(name)) {
           if (typeof setting !== 'string' || !/^[a-zA-Z-]{2,12}$/.test(setting)) throw new Error('Invalid translation language');
         } else throw new Error(`Unknown reader preference: ${name}`);

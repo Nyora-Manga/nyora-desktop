@@ -69,8 +69,8 @@ export async function checkReadingRoom(page,base) {
     assert(await page.locator('.reading-room-sources .source-tile').count()>0);
     assert.equal(await contentCalls(),before,'source filtering must not fetch source content');
     await page.screenshot({path:resolve(evidence,'sources.png'),animations:'disabled'});
-    await page.getByRole('button',{name:'Source catalog',exact:true}).click();
-    await page.getByRole('searchbox',{name:'Search source catalog',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Source catalogue',exact:true}).click();
+    await page.getByRole('searchbox',{name:'Search the source catalogue',exact:true}).waitFor();
     await page.locator('.ext-row').first().waitFor();
     for(const [width,height] of [[1280,800],[860,600],[390,844]]) {
       await page.setViewportSize({width,height});
@@ -123,7 +123,7 @@ export async function checkReadingRoom(page,base) {
     await page.goto(base+'/#/explore');
     assert(await page.locator('.source-tile').first().evaluate(node=>getComputedStyle(node).backgroundColor!==getComputedStyle(document.body).backgroundColor),'Pure black panels remain distinct from the canvas');
     await page.screenshot({path:resolve(evidence,'sources-pure-black.png'),animations:'disabled'});
-    await page.getByRole('button',{name:'Source catalog',exact:true}).click();
+    await page.getByRole('button',{name:'Source catalogue',exact:true}).click();
     await page.locator('.ext-row').first().waitFor();
     await page.screenshot({path:resolve(evidence,'catalog-pure-black.png'),animations:'disabled'});
     await page.keyboard.press('Escape');
