@@ -1,6 +1,7 @@
 'use strict';
 const path = require('node:path');
 const { NativeSyncBroker } = require('./sync.cjs');
+const { exportFileName, withExtension } = require('./export-name.cjs');
 
 // Main-process orchestration. All OS paths come from dialogs or fixed private
 // profile directories; renderer operations carry only opaque IDs and metadata.
@@ -58,11 +59,11 @@ class DesktopFeatures {
       const format = bundle || downloads.snapshot().settings.format === 'ZIP' ? 'zip' : 'cbz';
       const book = bundle ? null : await downloads.open(params.id);
       const title = bundle ? 'Nyora downloaded chapters' : [book.title, book.chapterTitle].filter(Boolean).join(' - ');
-      const safeName = String(title || 'Nyora chapter').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 150);
-      const picked = await this.options.dialogs.showSaveDialog(this.options.window(), { title: bundle ? 'Export downloaded chapters' : 'Export chapter', defaultPath: `${safeName}.${format}`, filters: [{ name: bundle ? 'ZIP archive' : 'Comic book archive', extensions: [format] }] });
+      const picked = await this.options.dialogs.showSaveDialog(this.options.window(), { title: bundle ? 'Export downloaded chapters' : 'Export chapter', defaultPath: exportFileName(title, format), filters: [{ name: bundle ? 'ZIP archive' : 'Comic book archive', extensions: [format] }], properties: ['showOverwriteConfirmation', 'createDirectory'] });
       if (picked.canceled || !picked.filePath) return { cancelled: true };
-      if (bundle) await downloads.exportBundleTo(params.ids, picked.filePath);
-      else await downloads.exportTo(params.id, picked.filePath);
+      const destination = withExtension(picked.filePath, format, ['cbz', 'zip']);
+      if (bundle) await downloads.exportBundleTo(params.ids, destination);
+      else await downloads.exportTo(params.id, destination);
       return { exported: true };
     });
     if (operation === 'local.list') {

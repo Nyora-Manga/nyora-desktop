@@ -191,3 +191,37 @@ test('progress callbacks publish the captured durable snapshot rather than a pro
   try {workerRelease.resolve();await until(()=>observations.length>count);assert.equal(observations[count].queuePaused,false);}
   finally {workerRelease.resolve();pauseRelease.resolve();await pause;store.writeState=write;}
 });
+const fixturePage = name => require('node:fs').readFileSync(path.join(__dirname, '..', 'tests', 'fixtures', 'pages', name));
+test('scraped titles with tabs, newlines and Windows-illegal characters queue, download and reopen', async t => {
+  const { store, create } = await fixture(t, { fetchPages: async () => ({ pages: ['one', 'two', 'three', 'four'].map(url => ({ url })) }),
+    // The helper labels by URL extension: JPEG under .png, WebP under .jpg.
+    fetchImage: async ({ page }) => ({ one: { bytes: fixturePage('page.jpg'), contentType: 'image/png' }, two: { bytes: fixturePage('page.webp'), contentType: 'image/jpeg' },
+      three: { bytes: fixturePage('page.gif'), contentType: 'image/gif' }, four: { bytes: png, contentType: 'image/png' } })[page.url] });
+  const broker = await create(); await broker.configure({ retries: 0 });
+  const hostile = { ...descriptor('/hostile'), mangaTitle: 'CON: Re/Zero <Vol.1>\t"Ch*?" |\n  ', chapterTitle: 'Chapter 1\u0000 ...\r\n' };
+  assert.deepEqual(await broker.enqueue([hostile]), { added: 1, requeued: 0, skipped: 0 });
+  const job = await until(() => broker.snapshot().entries.find(entry => entry.status === 'COMPLETED' || entry.status === 'FAILED'));
+  assert.equal(job.status, 'COMPLETED', job.error);
+  assert.equal(job.mangaTitle, 'CON: Re/Zero <Vol.1> "Ch*?" |');
+  assert.equal(job.chapterTitle, 'Chapter 1 ...');
+  assert.deepEqual(store.open(job.id).pages.map(page => page.contentType), ['image/jpeg', 'image/webp', 'image/gif', 'image/png']);
+  await broker.close();
+  const reopened = await create();
+  assert.equal(reopened.snapshot().entries[0].status, 'COMPLETED');
+  assert.equal(reopened.open(job.id).title, 'CON: Re/Zero <Vol.1> "Ch*?" |');
+});
+test('a queue file briefly unwritable during page progress does not fail the chapter', async t => {
+  const { store, create } = await fixture(t);
+  const write = store.writeState.bind(store);
+  let progressWrites = 0;
+  store.writeState = (relative, value) => {
+    const running = value.jobs?.some(job => job.status === 'RUNNING' && job.completedPages > 0);
+    if (running && progressWrites++ === 0) return Promise.reject(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
+    return write(relative, value);
+  };
+  const broker = await create(); await broker.configure({ retries: 0, imageConcurrency: 1 });
+  await broker.enqueue([descriptor('/progress')]);
+  const job = await until(() => broker.snapshot().entries.find(entry => entry.status === 'COMPLETED' || entry.status === 'FAILED'));
+  assert.equal(progressWrites > 0, true);
+  assert.equal(job.status, 'COMPLETED');
+});

@@ -72,3 +72,19 @@ test('the shipped downloads screen keeps queue controls, held rows and focus ide
   assert.match(source,/downloads\.queuePaused\(\) \? 'Queued · paused' : 'Queued'/);
   assert.match(source,/\{ class: 'row-item', 'data-download-id': job\.id \}/);
 });
+
+test('downloading a long series queues every selected chapter in native-sized batches',async()=>{
+  const batches=[];
+  const downloads=createNativeDownloads(async(operation,params)=>{
+    if(operation==='downloads.snapshot')return {entries:[],settings:{format:'CBZ'},queuePaused:false};
+    assert.equal(operation,'downloads.enqueue');
+    assert.ok(params.descriptors.length>=1&&params.descriptors.length<=200,'the native broker accepts 1-200 chapters per batch');
+    batches.push(params.descriptors.map(d=>d.chapterUrl));
+    return {added:params.descriptors.length-1,requeued:0,skipped:1};
+  });
+  const chapters=Array.from({length:450},(_,i)=>({sourceId:'data:fixture',mangaUrl:'/m',chapterUrl:`/c/${i}`}));
+  assert.deepEqual(await downloads.enqueue(chapters),{added:447,requeued:0,skipped:3});
+  assert.deepEqual(batches.map(batch=>batch.length),[200,200,50]);
+  assert.deepEqual(batches.flat(),chapters.map(c=>c.chapterUrl));
+  assert.deepEqual(await downloads.enqueue(chapters[0]),{added:0,requeued:0,skipped:1});
+});

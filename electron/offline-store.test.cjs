@@ -83,3 +83,58 @@ test('missing, truncated or replaced stored pages are retained as damaged books 
   assert.deepEqual(reopened.status().issues.map(issue => issue.id).sort(), damaged.sort());
   for (const id of damaged) assert.equal((await fs.stat(path.join(store.root, 'books', id, 'book.json'))).isFile(), true);
 });
+const fixturePage = name => require('node:fs').readFileSync(path.join(__dirname, '..', 'tests', 'fixtures', 'pages', name));
+test('pages labelled with the wrong image subtype are stored by their real encoding; non-image labels are still rejected', async t => {
+  const { store } = await fixture(t);
+  // The helper labels pages by URL extension; source CDNs routinely serve JPEG
+  // bytes under a .png name and WebP under .jpg.
+  const book = await store.createBook({ title: 'Mislabelled' }, [
+    { bytes: fixturePage('page.jpg'), contentType: 'image/png' }, { bytes: fixturePage('page.webp'), contentType: 'image/jpeg' },
+    { bytes: fixturePage('page.gif'), contentType: 'image/webp' }, { bytes: fixturePage('page.avif'), contentType: 'application/octet-stream' }]);
+  assert.deepEqual(store.open(book.id).pages.map(page => page.contentType), ['image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
+  assert.equal((await store.page(book.id, 0)).contentType, 'image/jpeg');
+  await fs.access(path.join(store.root, 'books', book.id, 'pages', '0001.jpg'));
+  await assert.rejects(store.createBook({ title: 'HTML' }, [{ bytes: fixturePage('page.jpg'), contentType: 'text/html' }]), /does not match/);
+  assert.equal(store.list().length, 1);
+});
+
+// Windows semantics on any host: while a scanner or the indexer holds a freshly
+// written file, rename and rm fail with EPERM/EACCES/EBUSY for a moment.
+function windowsLocks(t, { renames = 0, removals = 0 } = {}) {
+  const real = { rename: fs.rename, rm: fs.rm, platform: process.platform };
+  const seen = { renames: 0, removals: 0 };
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+  fs.rename = async (...args) => { if (seen.renames++ < renames) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' }); return real.rename(...args); };
+  fs.rm = async (target, options) => { if (String(target).includes(`${path.sep}staging${path.sep}`) && seen.removals++ < removals) throw Object.assign(new Error('EBUSY: resource busy or locked, rmdir'), { code: 'EBUSY' }); return real.rm(target, options); };
+  const restore = () => { fs.rename = real.rename; fs.rm = real.rm; Object.defineProperty(process, 'platform', { value: real.platform, configurable: true }); };
+  t.after(restore);
+  return { seen, restore };
+}
+test('a page, book or queue file briefly locked by a Windows scanner still publishes', async t => {
+  const { store } = await fixture(t);
+  const locks = windowsLocks(t, { renames: 3 });
+  const book = await store.createBook({ title: 'Locked' }, [{ bytes: png }, { bytes: fixturePage('page.webp') }]);
+  await store.writeState('downloads.json', { schema: 1, jobs: [] });
+  locks.restore();
+  assert.ok(locks.seen.renames > 3, 'the locked renames were retried');
+  assert.equal(store.open(book.id).pageCount, 2);
+  assert.deepEqual(await store.readState('downloads.json'), { schema: 1, jobs: [] });
+});
+test('a leftover staging folder a scanner still holds does not take the offline library down', async t => {
+  const { store } = await fixture(t);
+  const kept = await store.createBook({ title: 'Kept' }, [{ bytes: png }]);
+  const leftover = path.join(store.root, 'staging', '00000000-0000-4000-8000-000000000000');
+  await fs.mkdir(path.join(leftover, 'pages'), { recursive: true }); await fs.writeFile(path.join(leftover, 'pages', '0001.png'), png);
+  windowsLocks(t, { removals: 1000 });
+  const reopened = new OfflineStore({ root: store.root });
+  await reopened.init();
+  assert.deepEqual(reopened.list().map(book => book.id), [kept.id]);
+});
+test('a retried download reuses its ID even when the interrupted attempt left staged pages behind', async t => {
+  const { store } = await fixture(t);
+  const id = '11111111-1111-4111-8111-111111111111';
+  const leftover = path.join(store.root, 'staging', id, 'pages');
+  await fs.mkdir(leftover, { recursive: true }); await fs.writeFile(path.join(leftover, '0001.jpg'), png);
+  const book = await store.createBook({ id, kind: 'download', title: 'Resumed' }, [{ bytes: fixturePage('page.jpg') }, { bytes: png }]);
+  assert.deepEqual(store.open(book.id).pages.map(page => page.contentType), ['image/jpeg', 'image/png']);
+});

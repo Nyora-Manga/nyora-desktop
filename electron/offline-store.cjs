@@ -4,6 +4,7 @@ const { constants } = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { writeArchive, crc32 } = require('./offline-archive.cjs');
+const { publish, retryTransient, removeTree } = require('./file-publish.cjs');
 const ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const types = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/bmp': 'bmp' };
 function text(value, fallback = '') {
@@ -111,8 +112,10 @@ class OfflineStore {
       const target = await this.confined(directory, { absent: true }); await fs.mkdir(target, { recursive: true, mode: 0o700 });
     }
     // Only staging directories under this owned root are removed after interruption.
+    // A leftover still held open by a scanner is retried on the next launch; it
+    // must not make the whole offline library unavailable.
     for (const name of await fs.readdir(await this.confined('staging'))) {
-      if (ID.test(name)) await fs.rm(await this.confined(`staging/${name}`), { recursive: true, force: true });
+      if (ID.test(name)) await removeTree(await this.confined(`staging/${name}`)).catch(() => {});
     }
     this.#books.clear();
     for (const name of await fs.readdir(await this.confined('books'))) {
@@ -137,7 +140,8 @@ class OfflineStore {
   status() { return { issues: structuredClone(this.issues || []) }; }
   async readState(relative) {
     let file;
-    try { file = await fs.open(await this.confined(relative), constants.O_RDONLY | (constants.O_NOFOLLOW || 0)); }
+    // A scanner holding the file with no read sharing refuses the open for a moment.
+    try { file = await retryTransient(async () => fs.open(await this.confined(relative), constants.O_RDONLY | (constants.O_NOFOLLOW || 0))); }
     catch (error) { if (error.code === 'ENOENT') return null; throw error; }
     try {
       const info = await file.stat(); if (!info.isFile() || info.size > 4 * 1024 * 1024) throw new Error('Offline metadata exceeds limits');
@@ -152,7 +156,7 @@ class OfflineStore {
       const temporary = `${target}.${randomUUID()}.tmp`;
       const file = await fs.open(temporary, 'wx', 0o600);
       try { await file.writeFile(serialized); await file.sync(); } finally { await file.close(); }
-      try { await fs.rename(temporary, target); } finally { await fs.rm(temporary, { force: true }); }
+      try { await publish(temporary, target); } finally { await fs.rm(temporary, { force: true }); }
     });
     this.#pending = operation; return operation;
   }
@@ -171,6 +175,9 @@ class OfflineStore {
       chapterTitle: text(metadata.chapterTitle, metadata.title || 'Chapter'), createdAt: Date.now(), state: { page: 0 }, bytes: 0, pages: [] };
     for (const key of ['sourceId', 'mangaId', 'mangaUrl', 'chapterId', 'chapterUrl']) if (metadata[key] !== undefined) meta[key] = text(metadata[key]);
     const stage = await this.confined(`staging/${id}`, { absent: true });
+    // A retried download reuses its job ID; an interrupted attempt whose cleanup
+    // was refused (a scanner still held a page) must not collide with this one.
+    await removeTree(stage);
     await fs.mkdir(path.join(stage, 'pages'), { recursive: true, mode: 0o700 });
     try {
       for await (const page of pages) {
@@ -179,7 +186,10 @@ class OfflineStore {
         if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > this.maxPageBytes || meta.pages.length >= this.maxPages || meta.bytes + bytes.length > this.maxBookBytes) throw new Error('Offline page exceeds limits');
         const contentType = imageType(bytes);
         imageDimensions(bytes, contentType);
-        if (page.contentType && ![contentType, 'application/octet-stream'].includes(page.contentType.split(';')[0].toLowerCase())) throw new Error('Image content type does not match its bytes');
+        // Sources label pages by URL extension and CDNs routinely serve another
+        // encoding under it. The sniffed bytes decide the stored type; a declared
+        // type only has to be an image (or opaque bytes) at all.
+        if (page.contentType && !/^(image\/[a-z0-9.+-]+|application\/octet-stream)$/i.test(page.contentType.split(';')[0].trim())) throw new Error('Image content type does not match its bytes');
         if (this.validateImage && await this.validateImage(bytes, contentType) === false) throw new Error('Image cannot be decoded');
         const name = `${String(meta.pages.length + 1).padStart(4, '0')}.${types[contentType]}`;
         await fs.writeFile(path.join(stage, 'pages', name), bytes, { flag: 'wx', mode: 0o600 });
@@ -191,9 +201,9 @@ class OfflineStore {
       await this.writeState(`staging/${id}/book.json`, meta);
       signal?.throwIfAborted();
       const target = await this.confined(`books/${id}`, { absent: true });
-      await fs.rename(stage, target); this.#books.set(id, meta);
+      await publish(stage, target); this.#books.set(id, meta);
       return this.#dto(meta);
-    } catch (error) { await fs.rm(stage, { recursive: true, force: true }); throw error; }
+    } catch (error) { await removeTree(stage).catch(() => {}); throw error; }
   }
   async page(id, index) {
     const meta = this.#get(id);
@@ -223,13 +233,13 @@ class OfflineStore {
   }
   remove(id) {
     return this.#mutateBook(async () => {
-      this.#get(id); await fs.rm(await this.confined(`books/${id}`), { recursive: true, force: true }); this.#books.delete(id); return { removed: 1 };
+      this.#get(id); await removeTree(await this.confined(`books/${id}`)); this.#books.delete(id); return { removed: 1 };
     });
   }
   async #export(destination, create) {
     if (typeof destination !== 'string' || !path.isAbsolute(destination) || path.basename(destination) === '.') throw new Error('Export destination must come from a native dialog');
     const temporary = path.join(path.dirname(destination), `.nyora-export-${randomUUID()}.tmp`);
-    try { await create(temporary); await fs.rename(temporary, destination); return { ok: true, status: 'saved' }; }
+    try { await create(temporary); await publish(temporary, destination); return { ok: true, status: 'saved' }; }
     finally { await fs.rm(temporary, { force: true }); }
   }
   async exportTo(id, destination) {

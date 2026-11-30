@@ -13,13 +13,22 @@ function settings(patch, current = DEFAULTS) {
   }
   return next;
 }
+// Titles are display metadata scraped from source pages: tabs, newlines and other
+// control characters are common there. They are never used as file names (books
+// live under opaque IDs), so fold them to spaces instead of rejecting the batch.
+function title(value, fallback) {
+  if (value == null) return fallback;
+  if (typeof value !== 'string') throw new Error('Invalid download descriptor');
+  const clean = Array.from(value.replace(/[\0-\x1f\x7f-\x9f\u2028\u2029]+/g, ' ').replace(/ {2,}/g, ' ').trim()).slice(0, 1000).join('');
+  return clean || fallback;
+}
 function descriptor(value) {
   const fields = ['sourceId', 'mangaId', 'mangaUrl', 'mangaTitle', 'chapterUrl', 'chapterId', 'chapterTitle', 'chapterNumber'];
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !fields.includes(key))) throw new Error('Invalid download descriptor');
   sourceKey(value.sourceId);
   if (!contentKey(value.mangaUrl) || !contentKey(value.chapterUrl)) throw new Error('Download needs exact manga and chapter keys');
   const next = { sourceId: value.sourceId, mangaUrl: value.mangaUrl, chapterUrl: value.chapterUrl,
-    mangaTitle: text(value.mangaTitle, 'Manga'), chapterTitle: text(value.chapterTitle, 'Chapter') };
+    mangaTitle: title(value.mangaTitle, 'Manga'), chapterTitle: title(value.chapterTitle, 'Chapter') };
   for (const field of ['mangaId', 'chapterId']) if (value[field] !== undefined) next[field] = text(String(value[field]));
   if (value.chapterNumber != null) { if (!Number.isFinite(value.chapterNumber)) throw new Error('Invalid chapter number'); next.chapterNumber = value.chapterNumber; }
   return next;
@@ -168,7 +177,10 @@ class NativeDownloadBroker {
       }
       const book = await this.store.createBook({ id, kind: 'download', title: job.mangaTitle, chapterTitle: job.chapterTitle,
         sourceId: job.sourceId, mangaId: job.mangaId, mangaUrl: job.mangaUrl, chapterId: job.chapterId, chapterUrl: job.chapterUrl }, downloaded(), {
-        signal, onProgress: async progress => { if (!signal.aborted && job.status === 'RUNNING') { Object.assign(job, progress); await this.#save(); } },
+        // Progress is presentation. A queue file briefly locked by a scanner must
+        // not fail a chapter whose pages are arriving; the completion save below
+        // is still awaited and reported.
+        signal, onProgress: async progress => { if (!signal.aborted && job.status === 'RUNNING') { Object.assign(job, progress); await this.#save().catch(() => {}); } },
       });
       if (signal.aborted || job.status !== 'RUNNING') { await this.store.remove(id); signal.throwIfAborted(); return; }
       Object.assign(job, { status: 'COMPLETED', offline: true, completedPages: book.pageCount, bytes: book.bytes, finishedAt: Date.now() }); await this.#save();

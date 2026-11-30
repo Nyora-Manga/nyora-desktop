@@ -78,6 +78,9 @@ try {
   assert.equal(result.passed, true);
   assert.equal(result.freshProcessRestart, true, 'Offline books must survive a fresh native process without helper/source networking');
   assert.equal(result.durableQueuePause, true, 'A paused queue must persist its queued jobs without starting source requests');
+  assert.equal(result.offlineChecks?.realShapedDownload, true, 'A multi-page, mixed-encoding chapter with a hostile title must download, survive an interruption, resume and export');
+  assert.equal(result.realShapedDownload?.pages, 5);
+  assert.equal(result.realShapedDownload?.queueFileLockedDuringResume, process.platform === 'win32', 'Windows must prove the download survives a locked queue file');
   assert.equal(result.pausedQueueFreshProcessRestart, true, 'A fresh native process must hold persisted paused jobs until explicit Resume');
 } finally {
   clearTimeout(timeout); clearTimeout(escalation);

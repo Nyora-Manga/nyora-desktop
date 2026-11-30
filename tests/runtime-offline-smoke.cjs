@@ -31,6 +31,18 @@ const { LocalAppServer } = require(path.join(moduleRoot, 'electron/local-server.
 const { loadCatalogue } = require(path.join(moduleRoot, 'electron/catalogue.cjs'));
 const { DesktopFeatures } = require(path.join(moduleRoot, 'electron/features.cjs'));
 const { openArchive } = require(path.join(moduleRoot, 'electron/offline-archive.cjs'));
+const { createImageValidator } = require(path.join(moduleRoot, 'electron/image-validation.cjs'));
+// A real-shaped chapter: several pages in the encodings sources serve, under the
+// extensions they mislabel them with (the helper labels by URL extension).
+const fixturePage = name => fs.readFileSync(path.join(project, 'tests/fixtures/pages', name));
+const hostilePages = {
+  '/static/pages/hostile-1.webp': { body: fixturePage('page.webp'), contentType: 'image/webp', size: { width: 2, height: 3 }, type: 'image/webp' },
+  '/static/pages/hostile-2.png': { body: fixturePage('page.jpg'), contentType: 'image/png', size: { width: 2, height: 3 }, type: 'image/jpeg' },
+  '/static/pages/hostile-3.gif': { body: fixturePage('page.gif'), contentType: 'image/gif', size: { width: 2, height: 3 }, type: 'image/gif' },
+  '/static/pages/hostile-4.jpg': { body: fixturePage('page.avif'), contentType: 'image/jpeg', size: { width: 2, height: 3 }, type: 'image/avif' },
+  '/static/pages/hostile-5.png': { size: { width: 1, height: 1 }, type: 'image/png' },
+};
+let hostileHold, hostileServed = 0;
 const nonce = process.env.NYORA_OFFLINE_SMOKE_NONCE;
 assert.match(nonce || '', /^[a-f0-9]{32}$/, 'Fresh parent-owned evidence nonce required');
 const temporary = process.env.NYORA_OFFLINE_SMOKE_PROFILE;
@@ -107,6 +119,14 @@ async function restartOnly() {
 
 function fixture(url, cookie = '') {
   const target = new URL(url);
+  if (target.hostname === 'cdn.atsu.moe' && Object.hasOwn(hostilePages, target.pathname)) {
+    const page = hostilePages[target.pathname];
+    if (target.pathname.endsWith('/hostile-1.webp')) hostileServed++;
+    // The third page is held the first time so the app can be closed mid-chapter.
+    const hold = target.pathname.endsWith('/hostile-3.gif') && hostileHold && !hostileHold.requested ? hostileHold : undefined;
+    if (hold) hold.requested = true;
+    return { body: page.body || png, contentType: page.contentType || 'image/png', hold: hold?.promise };
+  }
   if (target.hostname === 'cdn.atsu.moe' && /^\/static\/(posters|pages)\//.test(target.pathname)) return { body: png, contentType: 'image/png', delayed: target.pathname.endsWith('/cancel.png') };
   assert.equal(target.hostname, 'atsu.moe', 'Unexpected fixture origin');
   switch (target.pathname) {
@@ -123,12 +143,73 @@ function fixture(url, cookie = '') {
     case '/api/read/chapter':
       assert.equal(target.searchParams.get('mangaId'), 'fixture-series');
       if (target.searchParams.get('chapterId') === 'protected' && !cookie.includes('nyora_download_clearance=present')) return { body: Buffer.from('<html><title>Just a moment</title>challenge-platform</html>'), contentType: 'text/html', challenge: true };
+      if (target.searchParams.get('chapterId') === 'hostile') return { body: { readChapter: { pages: Object.keys(hostilePages).map(image => ({ image })) } } };
       return { body: { readChapter: { pages: [{ image: target.searchParams.get('chapterId') === 'cancel' ? '/static/pages/cancel.png' : '/static/pages/page-1.png' }] } } };
     case '/verify-download': return { body: Buffer.from('<!doctype html><title>Synthetic source verification</title><h1>Verify source</h1>'), contentType: 'text/html' };
     case '/solve-download': return { body: Buffer.from('verified'), contentType: 'text/plain', verification: true };
     default: throw new Error('Unexpected fixture path');
   }
 }
+// Hostile title, five pages in WebP, mislabelled JPEG, GIF, AVIF-under-.jpg and
+// PNG, the app closed mid-chapter and reopened, the queue file held open by
+// another reader on Windows (as Defender or the indexer do), then exported
+// under the dialog's suggested name on this platform's real file system.
+async function realShapedDownload({ descriptor, featureOptions, saveDialogs, setSaveTarget, featureProfile }) {
+  const mangaTitle = 'CON: Re/Zero <Vol.1>\t"Ch*?" |\n ';
+  const chapterTitle = 'Chapter 1: "Truth?" ...  ';
+  hostileHold = Promise.withResolvers(); hostileHold.requested = false;
+  await features.request('downloads.settings.save', { patch: { maxConcurrent: 1, imageConcurrency: 1, retries: 1 } });
+  await features.request('downloads.enqueue', { descriptors: [{ ...descriptor('fixture-series/hostile', chapterTitle), mangaTitle }] });
+  await until(() => hostileHold.requested);
+  const running = (await features.request('downloads.snapshot')).entries.find(job => job.chapterUrl === 'fixture-series/hostile');
+  assert.equal(running.status, 'RUNNING'); assert.equal(running.totalPages, 5);
+  assert.equal(running.mangaTitle, 'CON: Re/Zero <Vol.1> "Ch*?" |');
+  // Interrupt: quit while the third page is still on the wire.
+  await features.close();
+  const persisted = JSON.parse(fs.readFileSync(path.join(featureProfile, 'offline', 'downloads.json'), 'utf8'));
+  assert.equal(persisted.jobs.find(job => job.id === running.id).status, 'QUEUED', 'an interrupted chapter is queued again');
+  assert.equal(fs.existsSync(path.join(featureProfile, 'offline', 'books', running.id)), false, 'no partial book is published');
+  hostileHold.resolve();
+  const servedBefore = hostileServed;
+  let locked;
+  if (process.platform === 'win32') {
+    // Hold the queue file with no sharing for a moment, as a scanner does, while
+    // the resumed chapter writes its progress and completion.
+    const queueFile = path.join(featureProfile, 'offline', 'downloads.json');
+    locked = { handle: fs.openSync(queueFile, fs.constants.O_RDONLY | 0x10000000), released: false };
+    setTimeout(() => { fs.closeSync(locked.handle); locked.released = true; }, 1500);
+  }
+  features = new DesktopFeatures(featureOptions); await features.init();
+  const done = await until(async () => (await features.request('downloads.snapshot')).entries.find(job => job.id === running.id && ['COMPLETED', 'FAILED'].includes(job.status)));
+  assert.equal(done.status, 'COMPLETED', `resumed chapter failed: ${done.error}`);
+  assert.equal(done.completedPages, 5); assert.equal(hostileServed, servedBefore + 1, 'the chapter restarted once after reopening');
+  if (locked) { await until(() => locked.released); }
+  const book = await features.request('downloads.open', { id: done.id });
+  assert.deepEqual(book.pages.map(page => page.contentType), Object.values(hostilePages).map(page => page.type));
+  const decoded = [];
+  for (const page of book.pages) decoded.push(await decodeOffline(page.url));
+  assert.deepEqual(decoded, Object.values(hostilePages).map(page => ({ ...page.size, isolated: true })));
+  // Export: the suggested name must be legal here; the dialog returns it typed
+  // without an extension, as GTK does.
+  const exports = path.join(temporary, 'exports'); fs.mkdirSync(exports);
+  setSaveTarget(options => path.join(exports, path.basename(options.defaultPath, '.cbz')));
+  assert.deepEqual(await features.request('downloads.export', { id: done.id }), { exported: true });
+  setSaveTarget(undefined);
+  const suggested = saveDialogs.at(-1).defaultPath;
+  assert.equal(suggested, 'CON_ Re_Zero _Vol.1_ _Ch___ _ - Chapter 1_ _Truth__.cbz');
+  assert.deepEqual(fs.readdirSync(exports), [suggested]);
+  const archive = await openArchive(path.join(exports, suggested));
+  try { assert.deepEqual(archive.entries.map(entry => entry.name), ['0001.webp', '0002.jpg', '0003.gif', '0004.avif', '0005.png']); }
+  finally { await archive.close(); }
+  await features.request('downloads.remove', { id: done.id });
+  // Evidence of which encodings this platform's nativeImage can decode: the old
+  // validator sent every page through it and failed the chapter on any it could not.
+  const nativeImageDecodes = Object.fromEntries(['webp', 'jpg', 'gif', 'avif'].map(ext => [ext, !nativeImage.createFromBuffer(fixturePage(`page.${ext}`)).isEmpty()]));
+  nativeImageDecodes.png = !nativeImage.createFromBuffer(png).isEmpty();
+  return { pages: 5, encodings: book.pages.map(page => page.contentType), interruptedAndResumed: true, suggestedName: suggested, nativeImageDecodes,
+    queueFileLockedDuringResume: Boolean(locked), platform: process.platform, arch: process.arch };
+}
+
 async function cleanup() {
   verificationWindow?.destroy(); window?.destroy(); await features?.close(); await localServer?.stop(); await gate.close(); await helper?.stop(); await relay?.stop();
   await transport?.close();
@@ -156,7 +237,7 @@ app.whenReady().then(async () => {
       if (value.challenge) headers['cf-mitigated'] = 'challenge';
       if (value.verification) headers['Set-Cookie'] = 'nyora_download_clearance=present; Max-Age=600; Path=/; Secure; HttpOnly; SameSite=None; Partitioned';
       const finish = () => { response.writeHead(200, headers); response.end(Buffer.isBuffer(value.body) ? value.body : JSON.stringify(value.body)); };
-      if (value.delayed) setTimeout(finish, 500); else finish();
+      if (value.hold) value.hold.then(finish); else if (value.delayed) setTimeout(finish, 500); else finish();
     } catch (error) {
       // Name the rejected request: the helper only reports the unparseable 500 body it gets back.
       console.error('Fixture request mismatch', JSON.stringify({ method: request.method, url: `https://${request.headers.host}${request.url}`, reason: String(error?.message || error).slice(0, 300) }));
@@ -224,9 +305,11 @@ app.whenReady().then(async () => {
   const featureProfile = path.join(temporary, 'features');
   const selected = path.join(temporary, 'selected'); fs.mkdirSync(selected); fs.writeFileSync(path.join(selected, '2.png'), png); fs.writeFileSync(path.join(selected, '10.png'), png);
   const exportPath = path.join(temporary, 'native-export.cbz');
+  const saveDialogs = []; let saveTarget;
   const featureOptions = { profile: featureProfile, helper, encryption: {}, localServer, window: () => window,
-    dialogs: { showOpenDialog: async () => ({ canceled: false, filePaths: [selected] }), showSaveDialog: async () => ({ canceled: false, filePath: exportPath }) },
-    validateImage: bytes => { const decoded = nativeImage.createFromBuffer(bytes); assert.equal(decoded.isEmpty(), false); assert.deepEqual(decoded.getSize(), { width: 1, height: 1 }); },
+    dialogs: { showOpenDialog: async () => ({ canceled: false, filePaths: [selected] }), showSaveDialog: async (_window, options) => { saveDialogs.push(options); return { canceled: false, filePath: saveTarget ? saveTarget(options) : exportPath }; } },
+    // The production main-process validator, decoding through this platform's nativeImage.
+    validateImage: createImageValidator({ nativeImage }),
     fetchPages: async (descriptor, { signal }) => { signal.throwIfAborted(); return gate.run(() => services.request({ operation: 'content.pages', params: { id: descriptor.sourceId, url: descriptor.chapterUrl } }, { fresh: true })); },
     fetchImage: async ({ sourceId: source, page }, { signal }) => {
       const url = new URL(page.url); assert.equal(url.origin, localServer.origin); assert.equal(url.searchParams.get('sourceId'), source);
@@ -303,6 +386,8 @@ app.whenReady().then(async () => {
   await new Promise(resolve => setTimeout(resolve, 750));
   assert.equal((await features.request('downloads.snapshot')).entries.find(job => job.id === cancelled.id).status, 'CANCELLED');
   assert.equal(features.store.has(cancelled.id), false);
+  stage = 'real-shaped download';
+  const realShaped = await realShapedDownload({ descriptor, featureOptions, saveDialogs, setSaveTarget: value => { saveTarget = value; }, featureProfile });
   stage = 'durable queue pause';
   const pauseSourceCalls = calls.length;
   assert.deepEqual(await features.request('downloads.pause'), { queuePaused: true });
@@ -334,7 +419,8 @@ app.whenReady().then(async () => {
   fs.writeFileSync(path.join(output, 'images.png'), await window.webContents.capturePage().then(image => image.toPNG()));
   fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ passed: true, nonce, resources: assembledResources, appVersion: appPackage.version, platform: process.platform, arch: process.arch, helper: health,
     mangaKey: details.manga.url, chapterKey: details.chapters[0].url, images, productionTransport: 'BrowserContextTransport', durableQueuePause: true,
-    offlineChecks: { nativeDownload: true, localImport: true, exportArchive: true, cancel: true, nativeCfResume: true, mixedOrdinaryAndPartitionedCookies: true, localCapabilityTamperRejected: true, offlineAfterHelperStopped: true, durableLocalReaderPreferences: true },
+    realShapedDownload: realShaped,
+    offlineChecks: { nativeDownload: true, realShapedDownload: true, hostileTitleExport: true, interruptedChapterResumed: true, localImport: true, exportArchive: true, cancel: true, nativeCfResume: true, mixedOrdinaryAndPartitionedCookies: true, localCapabilityTamperRejected: true, offlineAfterHelperStopped: true, durableLocalReaderPreferences: true },
     transport: 'Production BrowserContextTransport isolated-world fetch in real source sessions over offline HTTPS fixture; real native helper and production relay/local-server/services',
     mediaRequestCount: mediaCalls.length, externalNetwork: 'Only two exact HTTPS hosts tunneled to disposable loopback TLS fixture; no public source requests' }, null, 2));
   console.log(`Passed real ${process.arch} helper + production Chromium relay native downloads/local import/CBZ export/cancel/CHIPS verification resume/offline IMG decode.`);

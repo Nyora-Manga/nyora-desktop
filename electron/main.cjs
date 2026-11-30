@@ -20,6 +20,7 @@ const { consumerMenu } = require('./menu.cjs');
 const { ReaderState } = require('./reader-state.cjs');
 const { DesktopFeatures } = require('./features.cjs');
 const { DownloadProgress } = require('./download-progress.cjs');
+const { createImageValidator } = require('./image-validation.cjs');
 
 const APP_ID = 'app.nyora.desktop.preview';
 const smokeMode = process.argv.includes('--nyora-smoke');
@@ -452,18 +453,13 @@ app.whenReady().then(async () => {
     features = new DesktopFeatures({
       profile: app.getPath('userData'), helper, encryption: safeStorage, dialogs: dialog, window: () => mainWindow, localServer,
       onDownloadsChanged: snapshot => downloadProgress.update(snapshot),
-      validateImage: bytes => {
-        const image = nativeImage.createFromBuffer(bytes);
-        if (image.isEmpty()) throw new Error('This page could not be decoded as an image.');
-        const size = image.getSize();
-        if (size.width < 1 || size.height < 1 || size.width * size.height > 100000000) throw new Error('This image exceeds the supported size.');
-      },
+      validateImage: createImageValidator({ nativeImage }),
       fetchPages: async (descriptor, { signal } = {}) => {
         signal?.throwIfAborted();
         const params = { id: descriptor.sourceId, url: descriptor.chapterUrl };
         const checkpoint = verification.checkpoint();
         try {
-          const result = await serviceGate.run(() => services.request({ operation: 'content.pages', params }, { fresh: true }));
+          const result = await serviceGate.runWhenOpen(() => services.request({ operation: 'content.pages', params }, { fresh: true }), { signal });
           verification.completed('content.pages', params, result, { checkpoint });
           signal?.throwIfAborted(); return result;
         } catch (error) { verification.failed('content.pages', params, error); throw error; }
@@ -474,7 +470,7 @@ app.whenReady().then(async () => {
         issued.searchParams.delete('cap'); issued.searchParams.delete('_r');
         const checkpoint = verification.checkpoint();
         try {
-          const result = await serviceGate.run(() => services.image(issued.href, { signal }));
+          const result = await serviceGate.runWhenOpen(() => services.image(issued.href, { signal }), { signal });
           verification.imageResult(issued.href, undefined, { checkpoint }); return result;
         } catch (error) { verification.imageResult(issued.href, error, { checkpoint }); throw error; }
       },
