@@ -8,7 +8,7 @@ const server=await createFrontendServer(resolve('dist'),{port:0});
 const browser=await chromium.launch({headless:true,...(await browserOptions())});
 const context=await browser.newContext({viewport:{width:1380,height:940}});
 await context.addInitScript(()=>{
- window.__calls=[];let prefs={onboarded:true,appearance:'DARK',darkStyle:'SOFT'};
+ window.__calls=[];let prefs={onboarded:true,appearance:'DARK'};
  const sources=[{id:'data:ATSUMOE',name:'Filter fixture',lang:'en',isInstalled:true,isPinned:true},{id:'data:OTHER',name:'Other source',lang:'en',isInstalled:true},{id:'data:PARTIAL',name:'Partial genres',lang:'en',isInstalled:true}];
  window.nyoraDesktop={runtimeStatus:()=>({runtime:'electron',dataMode:'native-helper',appVersion:'0.2.3'}),verificationStatus:()=>[],onNavigate:()=>()=>{},
  serviceRequest:async({operation,params={}})=>{

@@ -2,8 +2,8 @@
 // each patch is committed there before the app applies it; the cover cache stays in memory.
 import { nativeServices } from './native-services.js';
 
-// Only unsaved defaults change; an existing BLACK or SOFT preference wins.
-export const prefDefaults = { darkStyle: 'SOFT' };
+// The desktop uses the web defaults unchanged.
+export const prefDefaults = {};
 
 export function readPrefs() {
   return nativeServices.uiPreferences();

@@ -119,17 +119,14 @@ export async function checkReadingRoom(page,base) {
     await page.screenshot({path:resolve(evidence,'settings-light.png'),animations:'disabled'});
     await page.getByRole('button',{name:'Dark',exact:true}).click();
     await page.waitForFunction(()=>document.documentElement.dataset.theme==='DARK');
-    await page.getByRole('button',{name:'Pure black',exact:true}).click();
-    await page.waitForFunction(()=>!document.documentElement.classList.contains('soft-dark'));
+    assert.equal(await page.getByRole('button',{name:'Pure black',exact:true}).count(),0,'Dark has one style');
     await page.goto(base+'/#/explore');
-    assert(await page.locator('.source-tile').first().evaluate(node=>getComputedStyle(node).backgroundColor!==getComputedStyle(document.body).backgroundColor),'Pure black panels remain distinct from the canvas');
-    await page.screenshot({path:resolve(evidence,'sources-pure-black.png'),animations:'disabled'});
+    assert(await page.locator('.source-tile').first().evaluate(node=>getComputedStyle(node).backgroundColor!==getComputedStyle(document.body).backgroundColor),'Dark panels remain distinct from the canvas');
+    await page.screenshot({path:resolve(evidence,'sources-dark.png'),animations:'disabled'});
     await page.getByRole('button',{name:'Source catalogue',exact:true}).click();
     await page.locator('.ext-row').first().waitFor();
-    await page.screenshot({path:resolve(evidence,'catalog-pure-black.png'),animations:'disabled'});
+    await page.screenshot({path:resolve(evidence,'catalog-dark.png'),animations:'disabled'});
     await page.keyboard.press('Escape');
-    await page.goto(base+'/#/settings?s=appearance');
-    await page.getByRole('button',{name:'Soft',exact:true}).click();
   } finally {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     if(original)await page.setViewportSize(original);

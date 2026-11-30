@@ -117,7 +117,7 @@ test('the build swaps browser storage for native preferences and session memory'
   assert.equal(nativeBridge['core/prefs-storage.js'], 'native-prefs-storage.js');
   assert.doesNotMatch(build, /native-service-overlay|overlayNative/);
   const prefs = await import('../frontend/native-prefs-storage.js');
-  assert.deepEqual(prefs.prefDefaults, { darkStyle: 'SOFT' });
+  assert.deepEqual(prefs.prefDefaults, {});
   assert.equal(prefs.writeMangaCache, null);
   assert.deepEqual(prefs.readMangaCache(), []);
   assert.equal(typeof prefs.commitPrefs, 'function');

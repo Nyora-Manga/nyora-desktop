@@ -78,3 +78,15 @@ test('the shared Layout choice and read-aloud settings are durable desktop prefe
   validatePatch({ reader: { speech: { rate: 1.25, voiceURI: 'com.apple.voice.Samantha', continuous: false } } });
   for (const speech of [{ rate: 9 }, { voiceURI: 3 }, { continuous: 'yes' }, { volume: 1 }, []]) assert.throws(() => validatePatch({ reader: { speech } }), /read-aloud/);
 });
+
+test('preferences from the retired colour options still load and are dropped on the next save', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'nyora-preferences-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(join(directory, 'device-preferences.json'), JSON.stringify({ version: 1, preferences: { appearance: 'LIGHT', accent: '#00ff00', colorScheme: 'miku', darkStyle: 'BLACK' } }));
+  const prefs = new DevicePreferences(directory);
+  assert.deepEqual(await prefs.get(), { appearance: 'LIGHT', reader: {} });
+  await prefs.save({ gridSize: 'L', darkStyle: 'SOFT' });
+  const stored = JSON.parse(await readFile(join(directory, 'device-preferences.json'), 'utf8'));
+  assert.deepEqual(stored.preferences, { appearance: 'LIGHT', gridSize: 'L', reader: {} });
+  for (const key of ['accent', 'colorScheme', 'darkStyle']) assert.throws(() => validatePatch({ [key]: 'x' }), /Unknown preference/);
+});

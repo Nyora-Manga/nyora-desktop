@@ -6,11 +6,15 @@ const { normalizeAiEndpoint } = require('./content-policy.cjs');
 
 const choices = {
   appearance: ['DARK', 'LIGHT', 'SYSTEM'], gridSize: ['S', 'M', 'L'],
-  darkStyle: ['BLACK', 'SOFT'], uiScale: ['S', 'M', 'L'], searchScope: ['pinned', 'all'],
+  uiScale: ['S', 'M', 'L'], searchScope: ['pinned', 'all'],
   aiProvider: ['openai', 'anthropic'], interfaceLayout: ['AUTO', 'STANDARD', 'IOS_GLASS'],
 };
 const booleans = new Set(['showCardTitles', 'reduceMotion', 'navRail', 'noBlur', 'showNsfw', 'noNsfwHistory', 'incognito', 'experimental', 'aiFandom', 'exploreShowNsfw', 'onboarded', 'hideCommunityLinks']);
 const readerBooleans = new Set(['prefetch', 'colorize', 'translate', 'keepAwake', 'tapZones', 'edgeGestures', 'immersive']);
+// Left by the retired colour-scheme, custom-accent and dark-style options: dropped
+// when read or saved, so an older preferences file still loads.
+const retired = ['accent', 'colorScheme', 'darkStyle'];
+const withoutRetired = (preferences) => { for (const key of retired) delete preferences[key]; return preferences; };
 const plain = (value) => value && typeof value === 'object' && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 
 function validatePatch(patch) {
@@ -55,7 +59,7 @@ function validatePatch(patch) {
           if (typeof setting !== 'string' || !/^[a-zA-Z-]{2,12}$/.test(setting)) throw new Error('Invalid translation language');
         } else throw new Error(`Unknown reader preference: ${name}`);
       }
-    } else if (['accent', 'aiEndpoint', 'aiApiKey', 'aiModel'].includes(key)) {
+    } else if (['aiEndpoint', 'aiApiKey', 'aiModel'].includes(key)) {
       if (typeof value !== 'string' || value.length > (key === 'aiApiKey' ? 8192 : 2048)) throw new Error(`Invalid preference: ${key}`);
       if (key === 'aiEndpoint') normalizeAiEndpoint(value);
     } else throw new Error(`Unknown preference: ${key}`);
@@ -84,7 +88,7 @@ class DevicePreferences {
       if (stored.version !== 1 || !plain(stored.preferences)) throw new Error('Unsupported native preferences file');
       // An endpoint that is no longer valid (e.g. the other provider's) falls
       // back to the selected provider's default, keeping its model and key.
-      const preferences = { ...stored.preferences };
+      const preferences = withoutRetired({ ...stored.preferences });
       if (Object.hasOwn(preferences, 'aiEndpoint')) preferences.aiEndpoint = normalizeAiEndpoint(preferences.aiEndpoint, { legacy: true, provider: preferences.aiProvider || 'openai' });
       validatePatch(preferences);
       preferences.reader = { ...(preferences.reader || {}) };
@@ -99,6 +103,7 @@ class DevicePreferences {
   async get() { await this.#pending.catch(() => {}); return this.#read(); }
 
   save(patch) {
+    if (plain(patch)) patch = withoutRetired({ ...patch });
     validatePatch(patch);
     patch = structuredClone(patch);
     if (Object.hasOwn(patch, 'aiEndpoint')) patch.aiEndpoint = normalizeAiEndpoint(patch.aiEndpoint);

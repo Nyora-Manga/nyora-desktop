@@ -6,8 +6,9 @@ The desktop reading room uses a focused sidebar, a Library resume card, compact
 collection controls, local library results in Search, and searchable Sources and
 chapters. Cover actions are available by keyboard as well as right-click.
 Settings uses category/detail columns in wide windows and drill-down navigation
-in smaller windows. Fresh profiles start with soft-dark surfaces; saved appearance,
-accent, and density choices remain in effect. Poppins headings are bundled with
+in smaller windows. There is one theme, rose on warm paper, in a dark and a
+light variant (Theme: System, Dark or Light); colour-scheme, accent and dark-style
+values saved by older versions are dropped when preferences load. Poppins headings are bundled with
 an OFL license, and body text uses system fonts, so typography needs no network
 request. Community links live in About. See the
 [redesign implementation and validation notes](reading-room-redesign-validation.md).
