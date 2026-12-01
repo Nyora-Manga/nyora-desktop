@@ -71,10 +71,8 @@ test('changing AI provider uses its working default rather than keeping the othe
   assert.equal((await prefs.get()).aiProvider, 'anthropic');
 });
 
-test('the shared Layout choice and read-aloud settings are durable desktop preferences', () => {
-
-  for (const interfaceLayout of ['AUTO', 'STANDARD', 'IOS_GLASS']) validatePatch({ interfaceLayout });
-  assert.throws(() => validatePatch({ interfaceLayout: 'GLASS' }), /Invalid preference/);
+test('the retired Layout choice is rejected and read-aloud settings are durable desktop preferences', () => {
+  assert.throws(() => validatePatch({ interfaceLayout: 'IOS_GLASS' }), /Unknown preference/);
   validatePatch({ reader: { speech: { rate: 1.25, voiceURI: 'com.apple.voice.Samantha', continuous: false } } });
   for (const speech of [{ rate: 9 }, { voiceURI: 3 }, { continuous: 'yes' }, { volume: 1 }, []]) assert.throws(() => validatePatch({ reader: { speech } }), /read-aloud/);
 });

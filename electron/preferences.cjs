@@ -7,13 +7,13 @@ const { normalizeAiEndpoint } = require('./content-policy.cjs');
 const choices = {
   appearance: ['DARK', 'LIGHT', 'SYSTEM'], gridSize: ['S', 'M', 'L'],
   uiScale: ['S', 'M', 'L'], searchScope: ['pinned', 'all'],
-  aiProvider: ['openai', 'anthropic'], interfaceLayout: ['AUTO', 'STANDARD', 'IOS_GLASS'],
+  aiProvider: ['openai', 'anthropic'],
 };
 const booleans = new Set(['showCardTitles', 'reduceMotion', 'navRail', 'noBlur', 'showNsfw', 'noNsfwHistory', 'incognito', 'experimental', 'aiFandom', 'exploreShowNsfw', 'onboarded', 'hideCommunityLinks']);
 const readerBooleans = new Set(['prefetch', 'colorize', 'translate', 'keepAwake', 'tapZones', 'edgeGestures', 'immersive']);
-// Left by the retired colour-scheme, custom-accent and dark-style options: dropped
+// Left by the retired colour-scheme, custom-accent, dark-style and Layout options: dropped
 // when read or saved, so an older preferences file still loads.
-const retired = ['accent', 'colorScheme', 'darkStyle'];
+const retired = ['accent', 'colorScheme', 'darkStyle', 'interfaceLayout'];
 const withoutRetired = (preferences) => { for (const key of retired) delete preferences[key]; return preferences; };
 const plain = (value) => value && typeof value === 'object' && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 
