@@ -54,7 +54,7 @@ test('the build bundles nyora-web unchanged: no shared file is overwritten, stub
 test('the build replaces only platform.js and the native bridge modules', async () => {
   const { nativeBridge } = await import('../scripts/native-bridge.mjs');
   assert.deepEqual(Object.keys(nativeBridge).sort(), ['core/api.js', 'core/device-storage.js', 'core/downloads.js', 'core/library.js', 'core/local-reader.js', 'core/platform.js',
-    'core/prefs-storage.js', 'core/source-identity.js', 'core/source-preferences.js', 'core/sync.js', 'core/tracking.js', 'desktop/browser-services.js']);
+    'core/prefs-storage.js', 'core/reading-backend.js', 'core/source-identity.js', 'core/source-preferences.js', 'core/sync.js', 'core/tracking.js', 'desktop/browser-services.js']);
   for (const [shared, native] of Object.entries(nativeBridge)) {
     await readFile(resolve(webRoot, 'web', shared), 'utf8');
     assert.match(native, /^(platform|native-[a-z-]+)\.js$/, native);
@@ -124,4 +124,24 @@ test('the build swaps browser storage for native preferences and session memory'
   for (const file of ['native-prefs-storage.js', 'native-device-storage.js']) {
     assert.doesNotMatch(await readFile(new URL(`../frontend/${file}`, import.meta.url), 'utf8'), /localStorage|indexedDB/);
   }
+});
+
+test('the reading cache is the native disk cache: no browser storage, images through main', async () => {
+  const { createNativeReadingCache, readingBackend, nativeReadingCache } = await import('../frontend/native-reading-cache.js');
+  assert.equal(readingBackend(), nativeReadingCache);
+  const calls = [];
+  const backend = createNativeReadingCache(async (operation, params) => {
+    calls.push([operation, params]);
+    if (operation === 'readingCache.open') return { url: 'http://127.0.0.1:1/reading-cache/abc?cap=x' };
+    if (operation === 'readingCache.has') return { keys: [params.keys[0]] };
+    return { stored: true };
+  });
+  assert.equal(await backend.open('page|s|m|c|0'), 'http://127.0.0.1:1/reading-cache/abc?cap=x');
+  assert.deepEqual([...await backend.has(['page|s|m|c|0', 'page|s|m|c|1'])], ['page|s|m|c|0']);
+  await backend.store('page|s|m|c|1', 'http://127.0.0.1:1/helper-image?u=x', { Referer: 'https://site/' }, { preload: true });
+  assert.deepEqual(calls.at(-1), ['readingCache.store', { key: 'page|s|m|c|1', url: 'http://127.0.0.1:1/helper-image?u=x', preload: true }], 'headers stay with main');
+  await backend.maintain({ keep: new Set(['https%3A%2F%2Fsite%2Fm']) });
+  assert.match(calls.at(-1)[1].keep[0], /^[a-f0-9]{16}$/);
+  const contract = JSON.parse(await readFile(new URL('../frontend/service-contract.json', import.meta.url), 'utf8'));
+  for (const [operation] of calls) assert.equal(contract.operations[operation]?.native, true, operation);
 });

@@ -8,8 +8,8 @@ import {
 import {
   store, router,
 } from '../core/store.js';
-import library from '../core/library.js';
 import { platform } from '../core/platform.js';
+import { preloadCount, PRELOAD_CHOICES } from '../core/reading-pipeline.js';
 import sync from '../core/sync.js';
 import { showPreferences } from './preferences.js';
 import { settingRow, switchToggle } from './settings-ui.js';
@@ -28,7 +28,7 @@ export const meta = {
 // back header and only that category's preferences.
 const SECTIONS = [
   { id: 'appearance', name: 'Appearance', sub: 'Theme, layout and density', icon: 'palette', build: buildAppearance },
-  { id: 'reader', name: 'Reader', sub: 'Default reading mode, fit and prefetch', icon: 'book', build: buildReader },
+  { id: 'reader', name: 'Reader', sub: 'Default reading mode, fit and preloading', icon: 'book', build: buildReader },
   { id: 'downloads', name: 'Downloads', icon: 'download', ...sections.downloads },
   { id: 'content', name: 'Content', sub: 'Adult sources, incognito and search scope', icon: 'eye', build: buildContent },
   { id: 'sync', name: 'Cloud Sync', icon: 'refresh', ...sections.sync },
@@ -141,18 +141,6 @@ function renderReadingRoom(view, params) {
 function buildAppearance() {
   const prefs = store.get();
   const section = el('section', { class: 'settings-section' });
-  // The preview shows the reader's own Continue-reading entry in the chosen
-  // theme, the same card the Library opens with.
-  if (wideLayout()) {
-    const last = (library.history(1).entries || [])[0];
-    const lastTitle = last && ((last.manga && last.manga.title) || last.mangaTitle);
-    const lastLine = last && [last.chapterTitle, last.total ? `Page ${Number(last.page) + 1 || 1} of ${last.total}` : null].filter(Boolean).join(' · ');
-    section.append(el('aside', { class: 'reading-appearance-preview', 'aria-label': 'Live appearance preview' },
-      el('span', { class: 'reading-preview-marker', 'aria-hidden': 'true' }),
-      el('span', { class: 'reading-preview-label' }, 'Live preview'),
-      el('h3', null, lastTitle || 'Continue reading'),
-      el('p', null, lastLine || 'Your last chapter shows here once you start reading.')));
-  }
   section.append(settingRow('Theme', 'System follows your OS setting and switches live.',
     segmented([{ value: 'SYSTEM', label: 'System' }, { value: 'DARK', label: 'Dark' }, { value: 'LIGHT', label: 'Light' }],
       ['SYSTEM', 'LIGHT', 'DARK'].includes(prefs.appearance) ? prefs.appearance : 'DARK',
@@ -178,7 +166,9 @@ function buildReader() {
   const section = el('section', { class: 'settings-section' });
   section.append(settingRow('Default reading mode', 'New manga open in this mode; each title remembers its own override.', segmented([{ value: 'WEBTOON', label: 'Webtoon' }, { value: 'PAGED', label: 'Paged' }, { value: 'PAGED_RTL', label: 'Paged RTL' }, { value: 'VERTICAL', label: 'Vertical pages' }], r.mode, async (v) => await platform.mutate(() => store.set({ reader: { mode: v } })))));
   section.append(settingRow('Image fit', null, segmented([{ value: 'WIDTH', label: 'Width' }, { value: 'HEIGHT', label: 'Height' }], r.fit, async (v) => await platform.mutate(() => store.set({ reader: { fit: v } })))));
-  section.append(settingRow('Prefetch next chapter', 'Load the next chapter’s pages in the background while you read.', switchToggle(r.prefetch, async (v) => await platform.mutate(() => store.set({ reader: { prefetch: v } })))));
+  section.append(settingRow('Preload next chapters', 'Fetch the next chapters in the background while you read, so they open instantly. Paused on a data saver or mobile connection.',
+    segmented(PRELOAD_CHOICES.map((n) => ({ value: String(n), label: n ? String(n) : 'Off' })), String(preloadCount(r)),
+      async (v) => await platform.mutate(() => store.set({ reader: { preloadChapters: Number(v), prefetch: Number(v) > 0 } })))));
 
   const sliderRow = (label, sub, min, max, step, value, fmtVal, onChange) => {
     const valOut = el('span', { class: 'counter' }, fmtVal(value));

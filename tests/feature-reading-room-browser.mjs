@@ -89,7 +89,8 @@ export async function checkReadingRoom(page,base) {
     await page.setViewportSize({width:1440,height:900});
     await page.evaluate(async()=>{delete window.__featureSources;await NYORA_SERVICES.library.hydrate();});
     await page.goto(base+'/#/settings?s=appearance');
-    await page.locator('.reading-appearance-preview').waitFor();
+    await page.locator('.reading-settings-detail').waitFor();
+    assert.equal(await page.locator('.reading-appearance-preview').count(),0,'Appearance has no preview card');
     assert(await page.evaluate(()=>{
       const display=getComputedStyle(document.documentElement).getPropertyValue('--font-display');
       const title=getComputedStyle(document.querySelector('.settings-subheader h1, .page-title, .view h1, .view h2')).fontFamily;
@@ -98,6 +99,9 @@ export async function checkReadingRoom(page,base) {
     await page.screenshot({path:resolve(evidence,'settings-dark.png'),animations:'disabled'});
     const categories = page.locator('.reading-settings-categories');
     const detail = page.locator('.reading-settings-detail');
+    // Appearance fits a window now its preview card is gone; Reader is long enough to scroll.
+    await page.goto(base+'/#/settings?s=reader');
+    await detail.waitFor();
     for (const [width,height] of [[1440,900],[1024,600]]) {
       await page.setViewportSize({width,height});
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -113,6 +117,8 @@ export async function checkReadingRoom(page,base) {
       await page.screenshot({path:resolve(evidence,'settings-scrolled-'+width+'.png'),animations:'disabled'});
     }
     await page.setViewportSize({width:1440,height:900});
+    await page.goto(base+'/#/settings?s=appearance');
+    await detail.waitFor();
     await detail.evaluate(node => { node.scrollTop = 0; });
     await page.getByRole('button',{name:'Light',exact:true}).click();
     await page.waitForFunction(()=>document.documentElement.dataset.theme==='LIGHT');

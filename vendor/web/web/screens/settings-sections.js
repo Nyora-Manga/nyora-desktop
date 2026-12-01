@@ -2,7 +2,7 @@
 // Downloads, Cloud Sync, Tracking, Backup & Data, Advanced and About. A host's platform hooks pick
 // its parts (platform.backup, platform.runtime, platform.downloadLimits, the browserStorage
 // capability, host wording); settings.js names and orders the sections.
-import { el, toast, btn, confirmDialog, icon, segmented, stepper, m3Switch, modal, spinner } from '../core/ui.js';
+import { el, toast, btn, confirmDialog, icon, brandMark, segmented, stepper, m3Switch, modal, spinner } from '../core/ui.js';
 import library from '../core/library.js';
 import { downloads } from '../core/downloads.js';
 import sync from '../core/sync.js';
@@ -10,6 +10,7 @@ import tracking from '../core/tracking.js';
 import { store } from '../core/store.js';
 import { resetPrefs } from '../core/prefs-storage.js';
 import { platform } from '../core/platform.js';
+import { clearReadingCache } from '../core/reading.js';
 import { mountRuntimePanel } from '../desktop/runtime-panel.js';
 import { field, settingRow } from './settings-ui.js';
 
@@ -99,7 +100,7 @@ function buildBackupData() {
   const section = platform.backup ? buildPortableBackup(platform.backup) : buildBrowserBackup();
   section.append(el('h2', { style: { marginTop: '28px' } }, 'Data'));
   section.append(settingRow('Clear history', `Removes your reading history from ${place()}. Your library, bookmarks and downloads are kept.`, btn('Clear', { variant: 'ghost', class: 'btn-danger', onClick: async () => { if (await confirmDialog('Clear your entire reading history? This cannot be undone.', { title: 'Clear history', confirmLabel: 'Clear history', danger: true }) ) { try { await platform.mutate(() => library.clearHistory()); toast('History cleared'); } catch (e) { failed(e); } } } })));
-  section.append(settingRow('Erase everything', `Removes your library, reading history, bookmarks and collections from ${place()}. This cannot be undone.`, btn('Erase', { variant: 'ghost', class: 'btn-danger', onClick: async () => { if (await confirmDialog(`Erase your library, reading history, bookmarks and collections from ${place()}? This cannot be undone.`, { title: 'Erase everything', confirmLabel: 'Erase everything', danger: true }) ) { try { await platform.mutate(() => library.clearAll()); toast('Everything erased'); } catch (e) { failed(e); } } } })));
+  section.append(settingRow('Erase everything', `Removes your library, reading history, bookmarks and collections from ${place()}. This cannot be undone.`, btn('Erase', { variant: 'ghost', class: 'btn-danger', onClick: async () => { if (await confirmDialog(`Erase your library, reading history, bookmarks and collections from ${place()}? This cannot be undone.`, { title: 'Erase everything', confirmLabel: 'Erase everything', danger: true }) ) { try { await platform.mutate(() => library.clearAll()); await clearReadingCache().catch(() => {}); toast('Everything erased'); } catch (e) { failed(e); } } } })));
   return section;
 }
 
@@ -252,11 +253,12 @@ function appendBrowserStorage(section) {
     })));
 
   // Cached page/cover images (service-worker caches; safe to clear anytime).
-  section.append(settingRow('Image & API cache', 'Cached page images and chapter lists for offline reading.',
+  section.append(settingRow('Image & API cache', 'Cached page images and chapter lists for offline reading. They tidy themselves; downloads are kept.',
     btn('Clear', {
       variant: 'ghost',
       onClick: async () => {
         try {
+          await clearReadingCache();
           const keys = await caches.keys();
           const targets = keys.filter((k) => /-img$|-api$|-runtime$|-shell$/.test(k));
           await Promise.all(targets.map((k) => caches.delete(k)));
@@ -302,7 +304,7 @@ function buildAbout() {
     ['License', 'https://www.apache.org/licenses/LICENSE-2.0', 'book'],
   ]) resources.append(el('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'btn btn-ghost', title: platform.copy.linkHint ? `${label} — ${platform.copy.linkHint}` : null }, icon(glyph), el('span', null, label)));
   return el('section', { class: 'settings-section about-section desktop-about' },
-    el('h2', null, 'Nyora'), el('p', { class: 'hint' }, platform.copy.aboutEdition || 'Web edition'),
+    el('h2', { class: 'about-title', 'aria-label': 'Nyora' }, brandMark(), el('span', { 'aria-hidden': 'true' }, 'nyora')), el('p', { class: 'hint' }, platform.copy.aboutEdition || 'Web edition'),
     el('p', null, platform.copy.aboutSummary || 'A manga reader with a personal library and offline reading.'), resources);
 }
 

@@ -42,6 +42,8 @@
 }
 .desktop-about { max-width: 640px; padding-block: 8px; }
 .desktop-about > p { margin: 8px 0 16px; }
+/* About opens with the brand as the sidebar shows it: the mark, then the serif wordmark. */
+.settings-section h2.about-title { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; font-family: var(--font-display); font-size: 26px; font-weight: 400; line-height: 1; letter-spacing: 0; text-transform: none; color: var(--ink); }
 .desktop-about-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .desktop-about-links a { text-decoration: none; }
 
@@ -476,12 +478,6 @@ html[data-nyora-platform="desktop"] body[data-route="discover"] .discover-hero {
   html[data-nyora-platform="desktop"] body[data-route="explore"] .reading-source-search { flex-basis: 100%; }
 }
 
-html[data-nyora-platform="desktop"] body[data-route="settings"] .reading-appearance-preview { position: relative; overflow: hidden; margin-bottom: 16px; padding: 22px 24px 22px 30px; border: 1px solid var(--border); border-radius:10px; background: var(--surface2); }
-html[data-nyora-platform="desktop"] body[data-route="settings"] .reading-preview-marker { position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--accent); }
-html[data-nyora-platform="desktop"] body[data-route="settings"] .reading-preview-label { color: var(--faint); font-family: var(--font-mono); font-size: 10px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; }
-html[data-nyora-platform="desktop"] body[data-route="settings"] .reading-appearance-preview h3 { font-family: var(--font-display); font-weight: 400; margin: 8px 0 4px; font-size: 21px; color: var(--text); }
-html[data-nyora-platform="desktop"] body[data-route="settings"] .reading-appearance-preview p { color: var(--text-dim); margin: 0; font-size: 13px; line-height: 1.6; }
-
 /* Title details: a readable book panel beside a searchable chapter list. */
 html[data-nyora-platform="desktop"] body[data-route="details"] .view { padding: 0; }
 html[data-nyora-platform="desktop"] body[data-route="details"] .d2 { max-width: 1600px; }
@@ -707,8 +703,7 @@ html[data-nyora-platform] .desktop-sync-form .input:focus { border-color:var(--h
   html[data-nyora-platform="mobile"] {
     .main { height:100dvh; min-height:0; }
     .topbar { flex-shrink:0; height:var(--topbar-h); padding:env(safe-area-inset-top) 16px 0; background:var(--bg); gap:8px; }
-    .mobile-brand { font-size:22px; letter-spacing:0; gap:1px; }
-    .mobile-brand-logo { display:none; }
+    .mobile-brand { font-size:22px; letter-spacing:0; gap:8px; }
     .nav-toggle, .mobile-search-action { width:var(--tap); height:var(--tap); flex-basis:var(--tap); border-radius:var(--radius-sm); background:transparent; border:1px solid var(--line); }
     .mobile-search-action .icon, .nav-toggle .icon { width:21px; height:21px; }
     body:not(.reader-active):not([data-route="details"]) .view { padding:20px 16px calc(var(--mobile-tabbar-h) + 24px + env(safe-area-inset-bottom)); }

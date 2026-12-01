@@ -14,5 +14,6 @@ export const nativeBridge = Object.freeze({
   'core/local-reader.js': 'native-local-reader.js',
   'core/device-storage.js': 'native-device-storage.js',
   'core/prefs-storage.js': 'native-prefs-storage.js',
+  'core/reading-backend.js': 'native-reading-cache.js',
   'desktop/browser-services.js': 'native-browser-services.js',
 });

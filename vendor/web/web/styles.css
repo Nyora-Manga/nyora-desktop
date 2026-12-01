@@ -285,17 +285,18 @@ button { cursor: pointer; }
   gap: 2px;
   overflow-y: auto;
 }
-/* Wordmark: serif, lower case, with the full stop in the accent. */
+/* Brand: the mark in the accent, then the serif wordmark in lower case. */
+.brand-mark { display: inline-block; flex: 0 0 auto; width: 0.78em; height: 0.82em; color: var(--accent); }
+.brand-mark svg { display: block; width: 100%; height: 100%; }
 .brand {
-  display: flex; align-items: baseline; gap: 1px;
+  display: flex; align-items: center; gap: 9px;
   padding: 0 12px 14px;
   font-family: var(--font-display); font-size: 26px; font-weight: 400; line-height: 1;
   letter-spacing: 0; text-transform: none;
   color: var(--ink); cursor: pointer;
 }
 .brand .logo-img { display: none; }
-.brand-dot { color: var(--accent); }
-.brand-initial { display: none; }
+.brand-text { padding-bottom: 2px; }
 .nav-group { display: flex; flex-direction: column; gap: 2px; }
 .nav-group.bottom { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
 /* Group labels are the mono caps label; the first follows the wordmark directly. */
@@ -1727,7 +1728,6 @@ body.reader-active .view {
     transition: opacity 0.16s var(--ease);
   }
   .mobile-brand:active { opacity: 0.6; }
-  .mobile-brand-logo { display: none; }
   .mobile-brand-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* nav toggle + search: minimal ghost icon buttons, hairline, no accent fill */
@@ -2295,6 +2295,26 @@ body.reader-active .view {
 }
 .reader.webtoon .reader-page.loaded { background: none; }
 
+/* ---- page states while the reading pipeline fetches -------------------
+   A page waiting on the network keeps its reserved slot and says what it is
+   doing, quietly, instead of collapsing or showing a broken image. */
+.reader-page.page-pending,
+.reader-page.page-retrying,
+.reader-page.page-offline {
+  background-color: var(--surface1);
+  background-repeat: no-repeat;
+  background-position: center;
+  min-height: 40vh;
+}
+.reader-page.page-pending { animation: reader-page-wait 1.6s ease-in-out infinite; }
+.reader-page.page-retrying { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='24'%3E%3Ctext x='110' y='16' text-anchor='middle' font-family='system-ui,sans-serif' font-size='13' fill='%23888'%3ERetrying page%E2%80%A6%3C/text%3E%3C/svg%3E"); }
+.reader-page.page-offline { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='24'%3E%3Ctext x='110' y='16' text-anchor='middle' font-family='system-ui,sans-serif' font-size='13' fill='%23888'%3EWaiting for a connection%E2%80%A6%3C/text%3E%3C/svg%3E"); }
+.reader-slide .reader-page.page-pending,
+.reader-slide .reader-page.page-retrying,
+.reader-slide .reader-page.page-offline { width: min(100%, 70vh); aspect-ratio: 70 / 100; min-height: 0; }
+@keyframes reader-page-wait { 50% { opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { .reader-page.page-pending { animation: none; } }
+
 /* ---- cover download overlay ----------------------------------------- */
 .details-summary .cover {
   position: relative;
@@ -2469,10 +2489,8 @@ body.reader-active .view {
 .wlc-hero > :nth-child(5) { animation-delay: 0.39s; }
 @keyframes wlc-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 
-.wlc-brand { display: flex; width: fit-content; align-items: center; gap: 11px; margin-bottom: 18px; }
-.wlc-logo { display: none; }
-.wlc-wordmark { font-family: var(--font-display); font-weight: 400; letter-spacing: 0; font-size: 26px; line-height: 1; color: var(--wlc-wordmark); text-transform: lowercase; }
-.wlc-wordmark::after { content: "."; color: var(--accent); }
+.wlc-brand { display: flex; width: fit-content; align-items: center; gap: 9px; margin-bottom: 18px; font-size: 26px; }
+.wlc-wordmark { font-family: var(--font-display); font-weight: 400; letter-spacing: 0; line-height: 1; padding-bottom: 2px; color: var(--wlc-wordmark); }
 
 .wlc-title {
   font-family: var(--font-display);
@@ -2744,7 +2762,6 @@ body.reader-active .view {
 @media (max-width: 460px) {
   .wlc { padding-inline-start: 15px; padding-inline-end: 15px; }
   .wlc-inner { gap: 18px; }
-  .wlc-wordmark { letter-spacing: 0.22em; text-indent: 0.22em; }
   .wlc-title { font-size: clamp(36px, 11vw, 48px); line-height: 1; }
   .wlc-sub { font-size: 14.5px; }
   .wlc-auth { padding: 18px; }
@@ -3257,9 +3274,8 @@ body.no-blur *, body.no-blur *::before, body.no-blur *::after {
    host's window narrower than 761px (nav-folded). Phones keep the labelled drawer. */
 :where(html[data-nyora-platform="desktop"]) body:is(.nav-rail, .nav-folded) { --sidebar-w: 64px; }
 :where(html[data-nyora-platform="desktop"]) body:is(.nav-rail, .nav-folded) .sidebar { width: 64px; flex-basis: 64px; padding: 36px 8px 16px; align-items: center; }
-:where(html[data-nyora-platform="desktop"]) body:is(.nav-rail, .nav-folded) .brand { justify-content: center; padding-inline: 0; font-size: 24px; font-weight: 600; }
-:where(html[data-nyora-platform="desktop"]) body:is(.nav-rail, .nav-folded) .brand :is(.brand-text, .brand-dot) { display: none; }
-:where(html[data-nyora-platform="desktop"]) body:is(.nav-rail, .nav-folded) .brand .brand-initial { display: inline; }
+:where(html[data-nyora-platform="desktop"]) body:is(.nav-rail, .nav-folded) .brand { justify-content: center; padding-inline: 0; font-size: 28px; }
+:where(html[data-nyora-platform="desktop"]) body:is(.nav-rail, .nav-folded) .brand .brand-text { display: none; }
 :where(html[data-nyora-platform="desktop"]) body:is(.nav-rail, .nav-folded) .nav-label { height: 0; padding: 8px 0 0; margin-top: 8px; overflow: hidden; color: transparent; }
 :where(html[data-nyora-platform="desktop"]) body:is(.nav-rail, .nav-folded) .nav-item { justify-content: center; width: 40px; height: 34px; min-height: 34px; padding: 0; gap: 0; }
 :where(html[data-nyora-platform="desktop"]) body:is(.nav-rail, .nav-folded) .nav-item span:not(.icon) { display: none; }
@@ -3704,7 +3720,7 @@ input.input:focus {
 .settings-section h2, .modal .settings-section h2,
 .search-filters-label, .hint-label, .source-list .lang, .reading-source-group,
 .discover-hero-eyebrow, .changelog-version, .exp-h3, .d2-count,
-.library-resume-label, .reading-preview-label, .library-tools-field > span,
+.library-resume-label, .library-tools-field > span,
 .wlc-auth-head, .wlc-prefs-kicker, .wlc-prefs-label, .wlc-or,
 .field > label, .desktop-context, .dl-range-label {
   font-family: var(--font-mono);
@@ -3717,7 +3733,7 @@ input.input:focus {
 .section-header h2, .section-header .h2 { color: var(--muted); letter-spacing: 1.2px; }
 .settings-section h2, .modal .settings-section h2 { color: var(--muted); margin: 0 0 12px; }
 .nav-label, .nav-group-label, .wlc-auth-head, .wlc-prefs-kicker, .wlc-prefs-label,
-.discover-hero-eyebrow, .field > label, .hint-label, .exp-h3, .reading-preview-label,
+.discover-hero-eyebrow, .field > label, .hint-label, .exp-h3,
 .desktop-context, .changelog-version, .search-filters-label, .source-list .lang { color: var(--faint); }
 @media (max-width: 760px) {
   .section-header h2, .section-header .h2, .settings-section h2 {
@@ -3729,7 +3745,7 @@ h1, .page-title, body[data-route] .page-title, .details-title, .d2-title, .disco
 .modal-head h3, .settings-subheader h1, .library-resume h2, .library-welcome h2, .search-hero h2,
 .reading-room-empty h2, .d2-toolbar-l h2, .wlc-title, .wlc-prefs-title, .reader-end-title,
 .exp-banner-title, .stat-card .num, .thumb-fallback, .cover-fallback, .d2-cover-fallback,
-.desktop-command-head h2, .reading-appearance-preview h3,
+.desktop-command-head h2,
 body[data-route="suggestions"] .suggest-section .section-header h2 {
   font-family: var(--font-display);
   font-weight: 400;
@@ -3782,4 +3798,3 @@ body[data-route="suggestions"] .suggest-section .section-header h2 {
 
 /* Wordmarks. */
 .mobile-brand { font-family: var(--font-display); font-size: 22px; font-weight: 400; letter-spacing: 0; text-transform: none; }
-.mobile-brand .brand-dot { color: var(--accent); }
