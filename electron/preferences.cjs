@@ -45,6 +45,9 @@ function validatePatch(patch) {
           if (!['WEBTOON', 'PAGED', 'PAGED_RTL', 'VERTICAL'].includes(setting)) throw new Error('Invalid reader mode');
         } else if (name === 'fit') {
           if (!['WIDTH', 'HEIGHT'].includes(setting)) throw new Error('Invalid reader fit');
+        } else if (name === 'preloadChapters') {
+          // Settings → Reader → Preload next chapters.
+          if (![0, 1, 3, 5, 10].includes(setting)) throw new Error('Invalid chapter preload count');
         } else if (name === 'autoScrollLevel') {
           if (!Number.isInteger(setting) || setting < 0 || setting > 10) throw new Error('Invalid scroll speed');
         } else if (name === 'webtoonWidth') {

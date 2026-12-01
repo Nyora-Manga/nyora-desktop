@@ -530,6 +530,55 @@
     "downloads.retryFailed": {
       "native": true,
       "params": []
+    },
+    "readingCache.open": {
+      "native": true,
+      "params": [
+        "key"
+      ]
+    },
+    "readingCache.has": {
+      "native": true,
+      "params": [
+        "keys"
+      ]
+    },
+    "readingCache.store": {
+      "native": true,
+      "params": [
+        "key",
+        "url",
+        "preload"
+      ]
+    },
+    "readingCache.getList": {
+      "native": true,
+      "params": [
+        "key",
+        "preload"
+      ]
+    },
+    "readingCache.putList": {
+      "native": true,
+      "params": [
+        "key",
+        "pages",
+        "preload"
+      ]
+    },
+    "readingCache.maintain": {
+      "native": true,
+      "params": [
+        "keep"
+      ]
+    },
+    "readingCache.usage": {
+      "native": true,
+      "params": []
+    },
+    "readingCache.clear": {
+      "native": true,
+      "params": []
     }
   }
 }

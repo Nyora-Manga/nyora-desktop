@@ -12,6 +12,8 @@ class DesktopFeatures {
     this.sync = new NativeSyncBroker({ directory: path.join(profile, 'accounts'), helper, encryption });
     const { TrackingBroker } = require('./tracking.cjs');
     this.tracking = new TrackingBroker({ directory: path.join(profile, 'accounts'), encryption });
+    const { ReadingCache } = require('./reading-cache.cjs');
+    this.readingCache = new ReadingCache(path.join(profile, 'reading-cache'));
   }
   async init() {
     try {
@@ -36,7 +38,39 @@ class DesktopFeatures {
     this.dialogBusy = true;
     try { return await operation(); } finally { this.dialogBusy = false; }
   }
+  // The renderer's reading pipeline (nyora-web core/reading-pipeline.js) over the disk cache.
+  // An image is only ever fetched from a main-issued /helper-image URL, through the same
+  // trusted path as downloads, and only stored once its bytes are a whole image.
+  async #readingCache(operation, params) {
+    const cache = this.readingCache;
+    const flag = (value) => value === true;
+    switch (operation) {
+      case 'readingCache.open': {
+        const file = await cache.open(params.key);
+        return { url: file ? this.options.localServer.readingCacheUrl(file) : null };
+      }
+      case 'readingCache.has': return { keys: await cache.has(params.keys) };
+      case 'readingCache.store': {
+        if (typeof params.url !== 'string') throw new Error('Invalid page URL');
+        const issued = new URL(params.url);
+        const sourceId = issued.searchParams.get('sourceId');
+        const { bytes } = await this.options.fetchImage({ sourceId, page: params.url });
+        const { imageType } = require('./offline-store.cjs');
+        const type = imageType(bytes);
+        this.options.validateImage?.(bytes);
+        return { stored: await cache.storeImage(params.key, bytes, type, { preload: flag(params.preload) }) };
+      }
+      case 'readingCache.getList': return { pages: await cache.getList(params.key, { preload: flag(params.preload) }) };
+      case 'readingCache.putList': return { stored: await cache.putList(params.key, params.pages, { preload: flag(params.preload) }) };
+      case 'readingCache.maintain': return cache.maintain({ keep: params.keep });
+      case 'readingCache.usage': return cache.usage();
+      case 'readingCache.clear': return cache.clear();
+      default: throw new Error('Unknown desktop feature');
+    }
+  }
+  readingCacheImage(file) { return this.readingCache.image(file); }
   async request(operation, params = {}) {
+    if (operation.startsWith('readingCache.')) return this.#readingCache(operation, params);
     if (operation.startsWith('sync.')) return this.sync.request(operation, params);
     if (operation.startsWith('tracking.')) return this.tracking.request(operation, params);
     if (this.offlineFailure) throw this.offlineFailure;
@@ -103,7 +137,7 @@ class DesktopFeatures {
   }
   page(id, index) { if (this.offlineFailure) throw this.offlineFailure; return this.store.page(id, index); }
   async close() {
-    const results = await Promise.allSettled([this.offlineFailure ? this.store?.close() : this.downloads?.close(), this.sync.close(), this.tracking.close?.()]);
+    const results = await Promise.allSettled([this.offlineFailure ? this.store?.close() : this.downloads?.close(), this.sync.close(), this.tracking.close?.(), this.readingCache.close()]);
     if (results.some(result => result.status === 'rejected')) console.error('Some desktop state could not finish saving before shutdown.');
   }
 }

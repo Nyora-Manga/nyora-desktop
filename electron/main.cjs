@@ -393,7 +393,8 @@ app.whenReady().then(async () => {
   if (!primaryInstance) { app.quit(); return; }
   const distDirectory = path.resolve(__dirname, '../dist');
   if (!fs.existsSync(path.join(distDirectory, 'index.html'))) throw new Error('Bundled frontend missing; run npm run build:frontend');
-  localServer = new LocalAppServer({ distDirectory, csp: CSP, localImage: (id, page) => features.page(id, page), image: async (url, { signal }) => {
+  localServer = new LocalAppServer({ distDirectory, csp: CSP, localImage: (id, page) => features.page(id, page),
+    cacheImage: file => { if (!features) throw new Error('Reading cache unavailable'); return features.readingCacheImage(file); }, image: async (url, { signal }) => {
     if (!services) throw new Error('Native image service unavailable');
     const checkpoint = verification.checkpoint();
     try {

@@ -25,12 +25,13 @@ class LocalAppServer {
   #sockets = new Set();
   #images = new Set();
 
-  constructor({ distDirectory, image, localImage, csp = DEFAULT_CSP }) {
+  constructor({ distDirectory, image, localImage, cacheImage, csp = DEFAULT_CSP }) {
     if (typeof distDirectory !== 'string' || !path.isAbsolute(distDirectory) || typeof image !== 'function'
       || typeof csp !== 'string' || !csp || /[\r\n]/.test(csp)) throw new Error('Invalid local application server configuration');
     this.distDirectory = distDirectory;
     this.image = image;
     this.localImage = localImage;
+    this.cacheImage = cacheImage;
     this.csp = csp;
   }
   get origin() { return this.#origin; }
@@ -88,6 +89,14 @@ class LocalAppServer {
     return `${this.#origin}${pathname}?${query}`;
   }
 
+  // A page the reading cache keeps on disk (reading-cache.cjs), by its file id.
+  readingCacheUrl(file) {
+    if (!this.#origin || !this.#secret || typeof file !== 'string' || !/^[a-f0-9]{64}$/.test(file)) throw new Error('Invalid cached page');
+    const pathname = `/reading-cache/${file}`;
+    const query = new URLSearchParams(); query.set('cap', this.#signature(query, pathname));
+    return `${this.#origin}${pathname}?${query}`;
+  }
+
   #signature(query, scope = 'nyora-media-v1') {
     const canonical = new URLSearchParams(query); canonical.delete('cap'); canonical.delete('_r'); canonical.sort();
     return createHmac('sha256', this.#secret).update(`${scope}:${canonical}`).digest('base64url');
@@ -124,7 +133,8 @@ class LocalAppServer {
       url = new URL(request.url, this.#origin);
     } catch { return this.#fail(response, 400); }
     if (requested === '/helper-image') return this.#serveImage(request, response, url);
-    if (/^\/local-media\/[a-f0-9-]{36}\/\d+$/.test(requested)) return this.#serveImage(request, response, url, true);
+    if (/^\/local-media\/[a-f0-9-]{36}\/\d+$/.test(requested)) return this.#serveImage(request, response, url, 'local');
+    if (/^\/reading-cache\/[a-f0-9]{64}$/.test(requested)) return this.#serveImage(request, response, url, 'cache');
     const file = path.resolve(this.#root, `.${requested === '/' ? '/index.html' : requested}`);
     if (!inside(this.#root, file)) return this.#fail(response, 400);
     let canonical, info;
@@ -137,8 +147,10 @@ class LocalAppServer {
     await pipeline(fs.createReadStream(canonical), response);
   }
 
-  async #serveImage(request, response, url, local = false) {
-    if (local && (typeof this.localImage !== 'function' || [...url.searchParams.keys()].some(key => !['cap', '_r'].includes(key)))) return this.#fail(response, 403);
+  async #serveImage(request, response, url, kind = 'remote') {
+    const local = kind !== 'remote';
+    const reader = kind === 'cache' ? this.cacheImage : this.localImage;
+    if (local && (typeof reader !== 'function' || [...url.searchParams.keys()].some(key => !['cap', '_r'].includes(key)))) return this.#fail(response, 403);
     const values = url.searchParams.getAll('cap');
     const cap = values[0];
     if (!this.#secret || values.length !== 1 || typeof cap !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(cap)) return this.#fail(response, 403);
@@ -158,7 +170,9 @@ class LocalAppServer {
         controller.signal.addEventListener('abort', () => reject(new Error('Image request cancelled')), { once: true });
         timeout = setTimeout(() => controller.abort(), 30000); timeout.unref();
       });
-      const result = await Promise.race([Promise.resolve().then(() => local ? this.localImage(url.pathname.split('/')[2], Number(url.pathname.split('/')[3]), { signal: controller.signal }) : this.image(url.href, { signal: controller.signal })), cancelled]);
+      const parts = url.pathname.split('/');
+      const result = await Promise.race([Promise.resolve().then(() => kind === 'cache' ? this.cacheImage(parts[2], { signal: controller.signal })
+        : kind === 'local' ? this.localImage(parts[2], Number(parts[3]), { signal: controller.signal }) : this.image(url.href, { signal: controller.signal })), cancelled]);
       if (!Buffer.isBuffer(result?.bytes) || result.bytes.length > 32 * 1024 * 1024
         || typeof result.contentType !== 'string' || /[\r\n]/.test(result.contentType)
         || !/^(image\/(?!svg\+xml)[a-z0-9.+-]+|application\/octet-stream)(?:;[^\r\n]*)?$/i.test(result.contentType)
