@@ -71,7 +71,7 @@
         "dmg",
         "zip"
       ],
-      "icon": "dist/icon-512.png",
+      "icon": "icons/icon.icns",
       "minimumSystemVersion": "14.0"
     },
     "win": {
@@ -79,7 +79,7 @@
         "nsis",
         "zip"
       ],
-      "icon": "dist/icon-512.png"
+      "icon": "icons/icon.ico"
     },
     "linux": {
       "syncDesktopName": true,
@@ -88,7 +88,7 @@
         "AppImage",
         "tar.gz"
       ],
-      "icon": "dist/icon-512.png"
+      "icon": "icons/png"
     },
     "publish": null,
     "electronFuses": {
